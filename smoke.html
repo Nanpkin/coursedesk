@@ -1,0 +1,368 @@
+<!doctype html><meta charset="utf-8"><body><script src="ui/sync.js"></script><script>
+(async()=>{
+function check(ok,name){if(!ok)throw Error(name)}
+const c=courses(JSON.stringify({channelList:[{content:{id:2,cpi:3,course:{data:[{id:1,name:'数学'}]}}}]}))[0];
+check(c.key==='1/2','课程');
+const resources=await materials(c,async url=>url.includes('dataId=41')?(check(url.includes('enc=folderkey'),'目录签名'),"<dt onclick=\"toOpen('Lecture.pdf','pdf',42,'','','',0,0,'','key')\"></dt>"):"<dt onclick=\"toOpen('讲义','afolder',41,'','','',0,0,'','folderkey')\"></dt>");
+check(resources.length===2 && resources[0].dir && resources[1].path==='讲义','嵌套目录');
+check(downloadUrl(c,resources[1]).includes('dataId=42'),'下载路径');
+const items=await assignments(c,async url=>{
+if(url.includes('stucoursemiddle'))return '<input id="workEnc" value="abc">';
+const page=new URL(url).searchParams.get('pageNum');
+return '<div id="page"><li>1</li><li>2</li></div><li data="/task?id='+page+'"><p class="overHidden2">练习'+page+'</p><p class="status">未交</p><div class="time">剩余'+page+'小时37分钟</div></li>';});
+check(items.length===2 && items[1].due>items[0].due,'分页及排序');
+check(deadline('作答时间 2026-12-01 10:00 至 2026-12-02 11:00').due===Date.parse('2026-12-02T11:00:00+08:00'),'作答时段');
+check(done('待批閱')&&!done('未交'),'状态');
+check(!normalizeCachedTask({estimated:true,due:1,label:'03-19 17:08'}).due,'清除旧缓存猜测的年份');
+check(deadline('2025年3月19日 17:08').label==='2025-03-19 17:08','历史年份');
+for(const anchor of ['2026-11-18','2027-01-05']){
+    const term=Date.parse(anchor);
+    const dec=semesterDeadline(deadline('12-15 12:00'),term);
+    const feb=semesterDeadline(deadline('02-15 12:00'),term);
+    check(dec.label==='2026-12-15 12:00' && feb.label==='2027-02-15 12:00' && dec.due<feb.due,'跨年学期排序');
+    check(!semesterDeadline(deadline('04-15 08:00'),term).due,'保留其他学期的未知年份');
+}
+check(semesterDeadline(deadline('03-01 12:00'),Date.parse('2026-12-01'),4,10).label==='2027-03-01 12:00','自定义跨年月份');
+check(semesterDeadline(deadline('2025-12-01 08:00'),Date.parse('2026-12-01')).label==='2025-12-01 08:00','保留来源年份');
+const range=docOf('<div><em title="2025-12-28 08:00">12-28 08:00</em> 至 01-03 18:00</div>').querySelector('div');
+check(elementDeadline(range).label==='2026-01-03 18:00','从有年份的起点确定跨年截止时间');
+const scores=parseTaskDetail('<div class="detailsHead"><div class="infoHead"><span>满分: 15</span></div><span class="resultNum">0分</span></div>',{});
+check(scores.totalScore===15 && scores.earnedScore===0,'满分与零分 '+JSON.stringify(scores));
+const graded=parseTaskDetail('<div class="detailsHead"><span>满分：100 分</span><span>我的得分：86.5 分</span><div class="question"><span class="resultNum">5分</span><span>得分：5分</span></div></div>',{status:'已批阅'});
+check(graded.earnedScore===86.5&&graded.totalScore===100&&graded.gradeState==='graded','明确实际得分优先，不读取单题得分');
+const pending=parseTaskDetail('<div class="detailsHead"><span>满分：100</span><span class="resultNum">0分</span></div>',{status:'待批阅'});
+check(pending.earnedScore===null&&pending.gradeState==='pending','待批阅的零分占位不能显示为真实成绩');
+const trueZero=parseTaskDetail('<dl class="infoHead"><dt>我的得分</dt><dd>0</dd><dt>满分</dt><dd>20</dd></dl>',{status:'已批阅'});
+check(trueZero.earnedScore===0&&trueZero.totalScore===20,'已批阅零分真实成绩');
+check(parseTaskDetail('<div class="detailsHead"><span>满分</span><span class="resultNum">100分</span><span>成绩未公布</span></div>',{status:'已批阅'}).earnedScore===null,'不能将满分误当成分数');
+check(parseTaskDetail('<div class="detailsHead"><span>我的得分：82分</span><span>答案未公布</span></div>',{status:'已批阅'}).earnedScore===82,'答案未公布不代表成绩未公布');
+check(parseTaskDetail('<div class="detailsHead"><span class="resultNum">8</span><span>答对题数</span><span>我的得分：75 / 100</span></div>',{status:'已批阅'}).earnedScore===75,'正确题数不是实际得分');
+check(parseTaskDetail('<div class="detailsHead"><span>我的得分：89 / 100</span><span>最终成绩：90 / 100</span></div>',{status:'已批阅'}).earnedScore===null,'相互冲突的成绩不予猜测');
+check(parseScores(docOf('<li data="x"><span class="status">95分</span></li>').querySelector('li'),{status:'95分'},{list:true}).earnedScore===95,'列表直接提供成绩');
+check(normalizeCachedTask({status:'已批阅',earnedScore:100,totalScore:100}).earnedScore===undefined,'旧版本不可靠缓存自动清除');
+const oldGrade={status:'已批阅',earnedScore:93,scoreVersion,scoreSource:'detail',gradeState:'graded'};
+mergeTaskDetail(oldGrade,parseTaskDetail('<div class="detailsHead"><span>成绩未公布</span></div>',oldGrade));
+check(oldGrade.earnedScore===undefined,'详情明确未公布时撤销缓存的旧成绩');
+const published={status:'95分',earnedScore:95,scoreVersion,scoreSource:'list',scoreConfidence:2,gradeState:'graded'};
+mergeTaskDetail(published,parseTaskDetail('<div class="detailsHead"><span class="resultNum">100分</span></div>',published));
+check(published.earnedScore===95,'明确的列表成绩不被详情中含义不清的数字覆盖');
+const observedPage='<div id="fanyaMarking" class="fanyaMarking TiMu"><div class="fanyaMarking_left"><div class="borderBom detailsHead"><div class="infoHead fl"><span>满分: 100</span></div><div class="rightPosition"><p class="Finalresult">最终成绩<span><i class="custom-style">94</i>分</span></p><div class="AnswerCard"><span class="achievement">本次成绩<i class="custom-style">97</i>分</span></div></div></div><div class="mark_table"><div class="mark_item"><div class="totalScore">0分</div><span class="resultNum">5分</span></div></div></div></div>';
+const observed=parseTaskDetail(observedPage,{status:'已完成'});
+check(observed.earnedScore===94&&observed.totalScore===100,'实际超星批阅页结构：保留 TiMu 总容器并优先最终成绩');
+const ordinaryObserved=parseTaskDetail('<div id="fanyaMarking" class="fanyaMarking TiMu"><div class="detailsHead"><div class="infoHead"><span>满分: 100</span></div><span class="resultNum"><i class="custom-style">93</i>分</span></div><div class="mark_item"><span class="resultNum">10分</span></div></div>',{status:'已完成'});
+check(ordinaryObserved.earnedScore===93&&ordinaryObserved.totalScore===100,'实际超星已完成作业的 resultNum 总成绩');
+check(gradeStatus({status:'已完成'}).type==='reviewed','已完成不能误标为待批阅');
+const canonical=Date.parse('2026-12-02T11:30:00+08:00');
+const listCountdown=deadline('剩余2天1小时');
+const detail=parseTaskDetail('<input name="workEndTime" value="'+canonical+'">',listCountdown);
+check(detail.detailConfirmed&&detail.due===canonical,'精确详情时间覆盖列表倒计时');
+const synced=mergeTaskDetail({...listCountdown},detail);
+const resynced=deadline('剩余1天');
+retainDeadline(resynced,synced);
+check(resynced.due===canonical&&resynced.detailDue===canonical,'再次同步不丢失精确截止时间');
+check(parseTaskDetail('<dl><dt>提交截止时间：</dt><dd>2026-12-02 11:30</dd></dl>',{}).due===canonical,'独立标签与值的截止字段');
+check(parseTaskDetail('<input name="endTime" value="2026-12-02T03:30:00Z">',{}).due===canonical,'尊重详情时间中的时区');
+check(parseTaskDetail('<p>截止时间：12月2日 11:30</p>',{due:canonical-54000,label:'同步时剩余 2天',countdownPrecision:86400000}).due===canonical,'从近似列表时间核对详情中缺失的年份');
+check(deadline('2026-12-02 09:00 至 11:30').due===canonical,'同日作答时间范围仅显示一次日期');
+const frame=document.createElement('iframe');frame.src='ui/index.html';document.body.append(frame);await new Promise(resolve=>frame.onload=resolve);
+const doc=frame.contentDocument,win=frame.contentWindow;
+win.localStorage.setItem('deskPrefs:damaged','{broken');
+win.localStorage.setItem('courseDesk:damaged','{broken');
+win.restore('damaged');
+check(!!doc.getElementById('contentScroll')&&doc.getElementById('rows').textContent.length>0,'损坏的本地缓存不阻塞工作台启动');
+win.localStorage.removeItem('deskPrefs:damaged');win.localStorage.removeItem('courseDesk:damaged');
+const cachedCountdown={due:Date.parse('2026-11-30T23:59:00+08:00'),label:'同步时剩余 288小时47分钟'};
+check(win.deadlineLabel(cachedCountdown,'2026')==='11月30日 23:59','缓存的剩余时长显示为固定截止日期');
+const countdownNow=Date.now();
+check(win.remainingLabel(countdownNow+3*86400000+2*3600000,countdownNow)==='剩 3 天 2 小时','按实际时长显示剩余天数');
+check(win.remainingLabel(countdownNow+45*60000,countdownNow)==='剩 45 分钟','不足一天显示小时或分钟');
+check(win.remainingLabel(countdownNow-1,countdownNow)==='已截止'&&win.remainingLabel(0,countdownNow)==='','已截止和未知截止不显示负数');
+
+const click=id=>doc.getElementById(id).click();
+win.localStorage.setItem('courseDesk:countdown',JSON.stringify({courses:[{...c,tasks:[{name:'未交倒计时测试',status:'未交',due:Date.now()+3*86400000,url:'https://mooc1.chaoxing.com/task?id=countdown',label:'精确截止'}],files:[]}],time:Date.now(),issues:[]}));
+win.restore('countdown');click('tasks');
+check(doc.querySelector('.task .remainingTime')?.textContent.includes('天'),'待办卡片显示剩余时间');
+const liveBadge=doc.querySelector('.task .remainingTime');
+win.updateRemainingBadge(liveBadge,Number(liveBadge.dataset.due)-30*60000);
+check(liveBadge.textContent==='剩 30 分钟'&&liveBadge.dataset.urgency==='urgent','倒计时就地更新和紧急状态');
+win.localStorage.removeItem('courseDesk:countdown');
+win.localStorage.setItem('courseDesk:grades',JSON.stringify({courses:[{...c,tasks:[{name:'已批阅测试',status:'已批阅',due:canonical,url:'https://mooc1.chaoxing.com/task?id=grade',scoreVersion,earnedScore:86.5,totalScore:100,gradeState:'graded'},{name:'待批阅测试',status:'待批阅',due:canonical,url:'https://mooc1.chaoxing.com/task?id=pending',scoreVersion,earnedScore:0,gradeState:'pending'}],files:[]}],time:Date.now(),issues:[]}));
+win.restore('grades');click('tasks');[...doc.querySelectorAll('#tabs button')].find(b=>b.textContent.includes('已提交')).click();
+check([...doc.querySelectorAll('.gradeBadge')].map(b=>b.textContent).join(' ').includes('86.5 / 100 分')&&[...doc.querySelectorAll('.gradeBadge')].some(b=>b.textContent==='待批阅'),'已提交作业卡片直接显示得分与批阅状态');
+for(const width of [750,1180]){
+    frame.style.width=width+'px';frame.style.height='680px';
+    for(const style of ['journal','graphite','grid','reader','board']){
+        click('chooseStyle');doc.querySelector('[data-choice="'+style+'"]').click();
+        check(doc.querySelectorAll('.gradeBadge').length===2&&[...doc.querySelectorAll('.task')].every(row=>row.scrollWidth<=row.clientWidth+1),'成绩标签适应 '+style+' '+width);
+    }
+}
+win.detailFacts({status:'已批阅',scoreVersion,earnedScore:86.5,totalScore:100,gradeState:'graded'});
+check(doc.getElementById('detailFacts').textContent.includes('86.5 分'),'详情和列表使用同一实际得分');
+win.detailFacts({status:'待批阅',scoreVersion,earnedScore:0});
+check(doc.getElementById('detailFacts').textContent.includes('待批阅')&&!doc.getElementById('detailFacts').textContent.includes('0 分'),'详情不显示待批阅的零分占位');
+win.localStorage.removeItem('courseDesk:grades');
+const extra=(status,due)=>({...items[0],name:status,status,due});
+const snapshot={courses:[{...c,tasks:[...items,extra('未开始',0),extra('待重做',0),extra('未交',1),extra('待批阅',0)],files:resources},{...c,key:'old',name:'上学期',tasks:[extra('未交',0)],files:[]}],time:Date.now(),issues:[]};
+win.localStorage.setItem('courseDesk:test',JSON.stringify(snapshot));win.restore('test');
+const layoutFiles=Array.from({length:80},(_,i)=>({id:String(i+1),parentId:'',path:'',name:(i===79?'资料'.repeat(50):'讲义'+i)+'.pdf',type:'pdf'}));
+win.localStorage.setItem('courseDesk:layout',JSON.stringify({courses:[{...c,files:layoutFiles,tasks:[]}],time:Date.now(),issues:[]}));
+win.restore('layout');click('files');
+const density=[];
+for(const [width,height] of [[420,360],[750,480],[1180,740],[1600,900]]){
+    frame.style.width=width+'px';frame.style.height=height+'px';frame.getBoundingClientRect();
+    for(const mode of ['fileGrid','fileList']){
+        click(mode);
+        const rows=[...doc.querySelectorAll('.fileRow')];
+        check(rows.length===80 && doc.documentElement.scrollWidth<=win.innerWidth,'资料布局宽度 '+width);
+        check(rows.every(row=>row.scrollWidth<=row.clientWidth+1),'文件名和操作完整 '+width);
+        const first=rows[0],buttons=first.querySelectorAll('button');
+        check(buttons[0].getBoundingClientRect().left>=buttons[1].getBoundingClientRect().right || mode==='fileList','图标操作不重叠');
+        density.push([width,mode,rows.filter(row=>row.getBoundingClientRect().bottom<=win.innerHeight).length]);
+    }
+    for(const id of ['styles','options','scope','detail']){
+        const dialog=doc.getElementById(id);dialog.showModal();
+        const bounds=dialog.getBoundingClientRect();
+        check(bounds.width<=win.innerWidth && bounds.height<=win.innerHeight && dialog.scrollWidth<=dialog.clientWidth+1,'弹窗尺寸 '+id+' '+width);
+        dialog.close();
+    }
+}
+document.body.dataset.density=JSON.stringify(density);
+frame.style.width='1180px';frame.style.height='740px';frame.getBoundingClientRect();
+win.localStorage.setItem('courseDesk:seven',JSON.stringify({courses:Array.from({length:7},(_,i)=>({...c,key:'c'+i,name:'课程'+i,files:[]})),time:Date.now(),issues:[]}));
+win.restore('seven');click('fileGrid');
+check(doc.querySelector('.folderIcon').getBoundingClientRect().width===64,'七门课程放大文件夹');
+check(win.getComputedStyle(doc.getElementById('rows')).gridTemplateColumns.split(' ').length===4,'七门课程四加三排列');
+const pane=doc.getElementById('contentScroll');
+const names=['课程资料-王廷','课件-王廷','课外阅读资料-刘献忠','课件-刘献忠','课程资料-章玥','PPT_DataCommunicationsandNetwork(5th+ed.)','IP+Movie'];
+const mixed=Array.from({length:18},(_,i)=>({id:String(i),parentId:'',path:'',dir:i<14,name:i<14?names[i%7]:'前沿论文调研与讨论任务说明'+i+'.docx'}));
+win.localStorage.setItem('courseDesk:mixed',JSON.stringify({courses:[{...c,files:mixed,tasks:[]}],time:Date.now(),issues:[]}));
+frame.style.width='944px';frame.style.height='670px';frame.getBoundingClientRect();win.restore('mixed');
+const iconWidth=()=>Math.round(doc.querySelector('.folderIcon').getBoundingClientRect().width);
+const fitted=iconWidth();
+check(doc.querySelectorAll('.fileRow').length===18 && pane.scrollHeight<=pane.clientHeight+1,'混合长名称的 18 项资料一屏显示');
+frame.style.height='410px';frame.getBoundingClientRect();win.fitFileGrid();
+check(iconWidth()>=28 && iconWidth()<fitted,'窗口变矮时缩小图标且保留最小尺寸');
+document.body.dataset.fit=[fitted,iconWidth()].join(',');
+win.localStorage.removeItem('courseDesk:mixed');win.localStorage.removeItem('courseDesk:seven');win.restore('layout');click('fileList');
+for(const [width,height] of [[750,480],[1180,740]]){
+    frame.style.width=width+'px';frame.style.height=height+'px';
+    for(const style of ['journal','graphite','grid','reader','board']){
+        click('chooseStyle');doc.querySelector('[data-choice="'+style+'"]').click();
+        pane.scrollTop=0;
+        const header=doc.querySelector('.heading'),nav=doc.querySelector('nav'),first=doc.querySelector('.fileRow');
+        const top=node=>node.getBoundingClientRect().top;
+        const initial=[top(header),top(nav),top(first)];
+        pane.scrollTop=240;
+        check(pane.scrollTop===240 && top(first)<initial[2] && top(header)===initial[0] && top(nav)===initial[1] && !win.scrollY,'滚动列表时顶部栏固定 '+style);
+        click('tasks');click('files');check(pane.scrollTop===240,'切页恢复资料滚动位置');
+    }
+}
+win.localStorage.removeItem('courseDesk:layout');win.restore('test');click('tasks');
+const initialCount=doc.querySelectorAll('.task').length;
+for(const style of ['graphite','reader','grid','journal','board']){
+    click('chooseStyle');
+    check(doc.getElementById('styles').open,'首页打开主题菜单');
+    doc.querySelector('[data-choice="'+style+'"]').click();
+    check(doc.documentElement.dataset.style===style && !doc.getElementById('styles').open,'应用并关闭主题菜单');
+    check(doc.querySelectorAll('.task').length===initialCount,'切换布局保留作业');
+    if(style==='journal')check(!!doc.querySelector('.journalDay .task'),'按日期分组');
+    if(style==='board')check(!!doc.querySelector('.courseCard .task'),'按课程分组');
+}
+const reopened=document.createElement('iframe');reopened.src='ui/index.html';
+document.body.append(reopened);await new Promise(resolve=>reopened.onload=resolve);
+check(reopened.contentDocument.documentElement.dataset.style==='board','重新打开后恢复主题');reopened.remove();
+const hideSecond=()=>{[...doc.querySelectorAll('.task')].find(b=>b.textContent.includes('练习2')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:120,clientY:80}));click('hideTask');};
+hideSecond();check(![...doc.querySelectorAll('.task')].some(b=>b.textContent.includes('练习2')),'右键隐藏');
+doc.querySelector('#notice button').click();hideSecond();click('files');check(!doc.getElementById('notice').textContent,'切页清除提示');
+snapshot.courses[0].tasks[1].url+='&enc=rotated';win.localStorage.setItem('courseDesk:test',JSON.stringify(snapshot));win.restore('test');click('tasks');
+doc.querySelector('#tabs button:last-child').click();check(![...doc.querySelectorAll('.task')].some(b=>b.textContent.includes('练习2')),'更新签名后全部分组仍隐藏');
+win.localStorage.removeItem('deskPrefs:test');win.restore('test');doc.querySelector('#tabs button').click();
+const historic={...c,tasks:[{...items[0],label:'03-19 17:08',due:0,yearUnknown:true}]};
+await win.resolveMissingYears(historic,{tasks:[{...items[0],url:items[0].url+'&enc=older',...deadline('2025-03-19 17:08')}]},()=>{throw Error('无需请求详情');});
+check(historic.tasks[0].label==='2025-03-19 17:08','按稳定标识关联历史明确年份');
+check(doc.querySelectorAll('.task').length===4 && doc.querySelector('.task').textContent.includes('待重做'),'待办优先级');
+click('manage');doc.querySelector('#choices input[value=old]').click();click('save');
+check(doc.querySelectorAll('.task').length===3,'隐藏历史课程');
+doc.querySelectorAll('#tabs button')[2].click();check(doc.querySelectorAll('.task').length===1,'逾期分组');
+click('files');click('fileGrid');
+check(doc.getElementById('rows').dataset.fileView==='grid' && !!doc.querySelector('.folderIcon'),'图标视图显示文件夹');
+const sorter=doc.getElementById('fileSort');sorter.value='name';sorter.dispatchEvent(new Event('change'));click('fileOrder');
+doc.querySelector('.star').click();doc.querySelector('.openFolder').click();
+async function traverse(trigger){
+    const popped=new Promise(resolve=>win.addEventListener('popstate',resolve,{once:true}));
+    trigger();await popped;
+}
+await traverse(()=>doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,bubbles:true,cancelable:true})));
+check(!!doc.querySelector('.openFolder'),'后退到上级文件夹');
+await traverse(()=>doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',altKey:true,bubbles:true,cancelable:true})));
+check(!!doc.querySelector('.resourceIcon.pdf'),'快捷键前进到子目录');
+await traverse(()=>win.history.back());
+click('favorites');check(doc.getElementById('title').textContent==='我的收藏','后退后切换到新分支');
+await traverse(()=>doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,bubbles:true,cancelable:true})));doc.querySelector('.openFolder').click();
+check(!!doc.querySelector('.resourceIcon.pdf'),'按扩展名显示 PDF 图标');
+check(doc.querySelector('.row').textContent.includes('Lecture.pdf'),'打开目录');
+const savedCall=win.call;win.call=async action=>action==='account'?'test':'已取消下载';
+await doc.querySelector('.fileRow button:last-child').onclick();check(!doc.getElementById('notice').textContent,'取消下载保持安静');win.call=savedCall;
+doc.querySelector('.star').click();click('favorites');check(doc.querySelectorAll('.star').length===2,'目录和文件收藏');
+click('fileList');check(doc.getElementById('rows').dataset.fileView==='list' && sorter.value==='name','收藏列表共享排序设置');
+doc.querySelector('.folderName').click();check(doc.getElementById('title').textContent==='课程资料' && doc.querySelector('.row').textContent.includes('Lecture.pdf'),'从收藏进入目录');
+click('manage');click('selectNone');click('save');check(doc.querySelector('.empty').textContent.includes('选择课程'),'课程全隐藏');
+win.restore('test');click('favorites');check(!doc.querySelector('.row'),'课程范围持久生效');click('manage');click('selectAll');click('save');check(doc.querySelectorAll('.star').length===2,'恢复课程收藏');
+click('chooseStyle');
+const theme=doc.getElementById('theme');
+for(const [index,mode] of ['light','system','dark'].entries()){
+    theme.value=index;theme.dispatchEvent(new Event('input'));
+    check(win.localStorage.getItem('deskTheme')===mode && doc.documentElement.dataset.theme===(mode==='system'?(win.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):mode),'主题滑条 '+mode);
+}
+click('closeStyles');check(!!doc.querySelector('.star[aria-pressed=true] svg polygon'),'收藏五角星');
+click('settings');doc.getElementById('soonDays').value=2;doc.getElementById('minutes').value=15;
+doc.getElementById('firstMonth').value=4;doc.getElementById('secondMonth').value=4;
+doc.getElementById('secondMonth').dispatchEvent(new Event('change'));check(!doc.getElementById('optionForm').checkValidity(),'学期起始月不能相同');
+doc.getElementById('secondMonth').value=10;doc.getElementById('secondMonth').dispatchEvent(new Event('change'));
+doc.getElementById('optionForm').requestSubmit();check(JSON.parse(win.localStorage.getItem('deskSettings')).minutes===15,'保存定时设置');
+check(JSON.parse(win.localStorage.getItem('deskSettings')).secondMonth===10,'保存自定义学期');
+let activeJobs=0,peak=0,filesCalls=0,detailCalls=0;
+win.call=async(action,{url}={})=>{
+    if(action==='account'||action==='resumeAccount')return 'test';
+    if(url.includes('backclazzdata'))return JSON.stringify({channelList:Array.from({length:6},(_,i)=>({content:{id:i+1,course:{data:[{id:i+1,name:'课程'+i}]}}}))});
+    activeJobs++;peak=Math.max(peak,activeJobs);await new Promise(r=>setTimeout(r,5));activeJobs--;
+    if(url.includes('stucoursemiddle'))return '<input id="workEnc" value="abc">';
+    if(url.includes('/work/list'))return '<li data="/task?id=1"><p class="overHidden2">作业</p><p class="status">未交</p></li>';
+    if(url.includes('coursedata')){filesCalls++;return '暂无资料';}
+    detailCalls++;return '<input name="workEndTime" value="'+canonical+'">';
+};
+win.localStorage.setItem('deskPrefs:test',JSON.stringify({selected:['1/1','2/2','3/3','4/4']}));
+win.restore('test');await win.sync();check(peak===8 && filesCalls===4 && detailCalls===4,'手动同步并行读取全部已选课程及作业详情');
+check(JSON.parse(win.localStorage.getItem('courseDesk:test')).courses.slice(0,4).every(c=>c.tasks[0].due===canonical),'列表同步即采用详情页的精确截止时间');
+const fastStats=JSON.parse(win.localStorage.getItem('courseDesk:test')).syncStats;
+await win.sync(true);check(filesCalls===4,'定时同步复用资料目录');
+click('settings');doc.getElementById('manualRequests').value=4;doc.getElementById('optionForm').requestSubmit();
+peak=0;await win.sync();
+check(peak===4 && filesCalls===8,'请求级并发限制与手动刷新资料');
+const limitedStats=JSON.parse(win.localStorage.getItem('courseDesk:test')).syncStats;
+document.body.dataset.bench=JSON.stringify({fastStats,limitedStats});
+let children=0,folderPeak=0;
+const tree=await materials(c,async url=>{
+    if(url.includes('dataId=')){children++;folderPeak=Math.max(folderPeak,children);await new Promise(r=>setTimeout(r,5));children--;return '空文件夹';}
+    return [1,2,3].map(id=>'<dt onclick="toOpen(\'目录\',\'afolder\','+id+',0)"></dt>').join('');
+},3);
+check(folderPeak===3 && tree.length===3,'同层资料目录并发');
+async function benchmarkPages(width){
+    const start=performance.now();
+    const tasks=await assignments(c,async url=>{
+        await new Promise(resolve=>setTimeout(resolve,40));
+        if(url.includes('stucoursemiddle'))return '<input id="workEnc" value="x">';
+        const page=new URL(url).searchParams.get('pageNum');
+        return 'totalPage:8<li data="/task?id='+page+'"><p class="overHidden2">任务'+page+'</p></li>';
+    },width);
+    check(tasks.map(t=>t.name).join(' ')==='任务1 任务2 任务3 任务4 任务5 任务6 任务7 任务8','并行分页顺序与内容');
+    return Math.round(performance.now()-start);
+}
+document.body.dataset.pages=JSON.stringify({serial:await benchmarkPages(1),parallel:await benchmarkPages(8)});
+// Compare the same 128 independent child directories at each configured limit.
+const baseCall=win.call, timings=[];
+for(const limit of [32,64,128]){
+    click('settings');
+    doc.getElementById('manualRequests').value=limit;
+    doc.getElementById('batchWidth').value=128;
+    check(doc.getElementById('optionForm').checkValidity(),'并发设置接受 '+limit);
+    doc.getElementById('optionForm').requestSubmit();
+    let live=0,high=0,childrenRead=0;
+    win.call=async(action,params={})=>{
+        const url=params.url||'';
+        if(url.includes('backclazzdata'))return JSON.stringify({channelList:[{content:{id:1,course:{data:[{id:1,name:'课程1'}]}}}]});
+        if(!url.includes('coursedata'))return baseCall(action,params);
+        if(!url.includes('dataId='))return Array.from({length:128},(_,i)=>'<dt onclick="toOpen(\'目录\',\'afolder\','+(i+1)+',0)"></dt>').join('');
+        live++;high=Math.max(high,live);
+        await new Promise(resolve=>setTimeout(resolve,40));
+        live--;childrenRead++;return '空文件夹';
+    };
+    await win.sync();
+    check(high===limit && childrenRead===128,'实际目录并发与设置一致 '+limit);
+    timings.push(JSON.parse(win.localStorage.getItem('courseDesk:test')).syncStats.totalMs);
+}
+document.body.dataset.limits=timings.join(',');
+win.call=baseCall;
+// Run startup with background sync disabled and a fresh directory cache.
+const stored=JSON.parse(win.localStorage.getItem('deskSettings'));
+win.localStorage.setItem('deskSettings',JSON.stringify({...stored,autoSync:false}));
+const clockFrame=document.createElement('iframe');
+clockFrame.srcdoc='<base href="'+new URL('ui/',location.href)+'"><body>'+doc.body.innerHTML.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')+
+    '<script>window.now=Date.now();Date.now=()=>now;window.at=0;window.reads=0;window.fileReads=0;window.armCount=0;window.reminderAt=0;window.notifications=[];window.bootOrder=[];window.chrome={webview:{addEventListener:(name,fn)=>window.deliver=fn,postMessage:m=>queueMicrotask(()=>{let result=null;if(m.action==="deskReady"){bootOrder.push("ready");result="ok";}if(m.action==="scheduleReminder"){reminderAt=Number(m.value);result="ok";}if(m.action==="notifyReminder"){notifications.push(m);result="ok";}if(m.action==="scheduleSync"){at=Number(m.value);armCount++;}if(m.action==="resumeAccount"){bootOrder.push("network");reads++;result="test";}if(m.action==="account")result="test";if(m.action==="get"){if(m.url.includes("backclazzdata"))result=JSON.stringify({channelList:[{content:{id:1,course:{data:[{id:1,name:"课程1"}]}}}]});else if(m.url.includes("stucoursemiddle"))result=\'<input id="workEnc" value="x">\';else if(m.url.includes("coursedata")){fileReads++;result="暂无资料"}else result="暂无作业";}deliver({data:{id:m.id,result}})})}};<\/script>'+
+    '<script src="library.js"><\/script><script src="sync.js"><\/script><script src="reminders.js"><\/script><script src="desk.js"><\/script>';
+document.body.append(clockFrame);await new Promise(resolve=>clockFrame.onload=resolve);
+const cw=clockFrame.contentWindow,cd=cw.document;
+check(cw.bootOrder[0]==='ready'&&cw.bootOrder[1]==='network','本地界面就绪先于登录与网络同步');
+check(cw.reads===1 && cw.fileReads===1 && !cw.at,'关闭后台同步时启动仍完整同步一次');
+cd.getElementById('settings').click();
+const realCall=cw.call,chosenKey=cd.getElementById('shortcutKey');
+chosenKey.value='J';
+cw.call=async(action,params)=>{if(action==='hotkey')throw Error('测试快捷键已被占用');return realCall(action,params);};
+cd.getElementById('saveOptions').click();await new Promise(r=>setTimeout(r,0));
+check(cd.getElementById('options').open && cd.getElementById('saveError').textContent.includes('占用') && !cd.getElementById('saveOptions').disabled,'注册失败后显示原因，可重试');
+cw.call=async(action,params)=>action==='hotkey'?params.value:realCall(action,params);
+cd.getElementById('saveOptions').click();await new Promise(r=>setTimeout(r,0));
+check(!cd.getElementById('options').open && JSON.parse(cw.localStorage.getItem('deskSettings')).shortcut==='Ctrl+Alt+J','快捷键确认后保存');
+cw.call=realCall;
+cd.getElementById('settings').click();cd.getElementById('autoSync').click();cd.getElementById('optionForm').requestSubmit();
+await new Promise(r=>setTimeout(r,0));
+check(cw.at===cw.now+15*60000,'按实际时间设置下次同步');
+cw.now+=3*3600000;cw.deliver({data:{syncDue:true}});cw.deliver({data:{syncDue:true}});
+await new Promise(r=>setTimeout(r,0));
+check(cw.reads===2 && cw.fileReads===1 && cw.at===cw.now+15*60000,'唤醒后补同步一次并复用资料缓存');
+cd.getElementById('settings').click();cd.getElementById('autoSync').click();cd.getElementById('optionForm').requestSubmit();
+await new Promise(r=>setTimeout(r,0));check(!cw.at,'关闭定时同步取消系统定时器');
+const reminderCourse={key:'1/1',courseId:1,classId:1,name:'测试课程',tasks:[{name:'系统提醒测试作业',status:'未交',url:'https://mooc1.chaoxing.com/task?id=reminder',due:cw.now+25*3600000,label:'精确截止'}],files:[]};
+cw.localStorage.setItem('courseDesk:test',JSON.stringify({courses:[reminderCourse],issues:[],time:cw.now}));
+cw.localStorage.setItem('deskPrefs:test',JSON.stringify({selected:['1/1']}));
+cw.localStorage.removeItem('deskReminders:test');
+cw.restore('test');cd.getElementById('settings').click();
+check(cd.querySelectorAll('#reminderGrid input').length===7,'七个独立提醒节点');
+cd.getElementById('reminderEnabled').checked=true;cd.getElementById('reminderEnabled').onchange();
+cd.getElementById('reminderNew').checked=true;cd.getElementById('soonDays').value=7;
+for(const input of cd.querySelectorAll('#reminderGrid input'))input.checked=['1d','2h'].includes(input.value);
+cd.getElementById('optionForm').requestSubmit();await new Promise(r=>setTimeout(r,0));
+check(!cw.at && !cw.reminderAt,'截止节点不再安排后台定时提醒');
+cw.now+=3600000;cw.deliver({data:{reminderDue:true}});await new Promise(r=>setTimeout(r,0));
+check(cw.notifications.length===0 && !cw.reminderAt,'后台到达截止提醒节点不会通知');
+cw.eval('startupStageCheck=true;startupCheckReady=true;');
+await cw.requestReminders();
+check(cw.notifications.length===1 && cw.notifications[0].body.includes('系统提醒测试作业') && !cw.reminderAt,'当天首次启动检查发送截止提醒');
+cw.deliver({data:{reminderDue:true}});await new Promise(r=>setTimeout(r,0));
+check(cw.notifications.length===1,'重复触发不重复通知');
+const baseReminderCall=cw.call;
+cw.call=async(action,params={})=>{
+    if(action==='get' && params.url.includes('/work/list'))return '<li data="/task?id=newdue"><p class="overHidden2">新布置的作业</p><p class="status">未交</p></li>';
+    if(action==='get' && params.url.includes('/task?id=newdue'))return '<input name="workEndTime" value="'+(cw.now+3*86400000)+'">';
+    return baseReminderCall(action,params);
+};
+await cw.sync();await new Promise(r=>setTimeout(r,0));
+check(cw.notifications.length===2&&cw.notifications[1].title==='新增临近截止作业'&&cw.notifications[1].body.includes('新布置的作业'),'同步新增临近截止作业通知');
+await cw.sync();await new Promise(r=>setTimeout(r,0));check(cw.notifications.length===2,'重复同步不重复新增提醒');
+cd.getElementById('settings').click();cd.getElementById('reminderEnabled').click();cd.getElementById('optionForm').requestSubmit();
+await new Promise(r=>setTimeout(r,0));check(!cw.reminderAt,'关闭提醒取消提醒时钟');
+const previousExitCall=cw.call;let exitCalls=0;
+let hiddenSaved=null;
+cw.call=async(action,params)=>{
+    if(action==='exitApp'){exitCalls++;return 'ok';}
+    if(action==='shellPrefs')return JSON.stringify({startup:true,startHidden:false,trayAlways:false,trayNever:true,closeToTray:true});
+    if(action==='saveShellPrefs'){hiddenSaved=params.startHidden;return 'ok';}
+    return previousExitCall(action,params);
+};
+cd.getElementById('settings').click();await new Promise(r=>setTimeout(r,0));
+check(!cd.getElementById('startHidden').disabled,'开机启动时可设置隐藏窗口');
+const footer=cd.querySelector('#options .settingsFooter'),body=cd.getElementById('settingsBody'),footerTop=footer.getBoundingClientRect().top;
+body.scrollTop=body.scrollHeight;
+check(Math.abs(footer.getBoundingClientRect().top-footerTop)<1&&cw.getComputedStyle(footer).position==='static','设置独立滚动、底部栏原位固定');
+cd.getElementById('startHidden').checked=true;
+cd.getElementById('optionForm').requestSubmit();await new Promise(r=>setTimeout(r,0));
+check(hiddenSaved==='true','保存隐藏启动设置');
+cd.getElementById('settings').click();
+check(cd.getElementById('exitApp').type==='button','退出按钮不提交设置表单');
+cd.getElementById('exitApp').click();await new Promise(r=>setTimeout(r,0));
+check(exitCalls===1&&cd.getElementById('exitApp').disabled&&cd.getElementById('saveOptions').disabled,'设置退出调用原生退出而非保存或收起');
+cd.getElementById('exitApp').click();check(exitCalls===1,'退出请求防止重复提交');
+clockFrame.remove();
+win.localStorage.removeItem('courseDesk:test');win.localStorage.removeItem('deskPrefs:test');frame.remove();document.body.textContent='PASS';
+})().catch(e=>document.body.textContent='FAIL '+e.message);
+</script>

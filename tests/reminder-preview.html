@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>课序提醒设置预览</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;background:#151c22}
+  body{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  iframe{width:100%;height:100%;border:0}
+</style>
+<iframe title="浅色" src="../ui/index.html"></iframe>
+<iframe title="深色" src="../ui/index.html"></iframe>
+<script>
+document.querySelectorAll('iframe').forEach((frame,i)=>frame.onload=()=>{
+    const doc=frame.contentDocument;
+    doc.documentElement.dataset.theme=i?'dark':'light';
+    doc.getElementById('settings').click();
+    doc.querySelector('.reminderPanel').scrollIntoView({block:'center'});
+});
+</script>

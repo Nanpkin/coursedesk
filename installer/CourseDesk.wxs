@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="课序" Language="2052" Codepage="936" Version="$(var.Version)"
+           Manufacturer="课序项目" UpgradeCode="317C43D8-7CD4-4AE6-9782-876A8CEFBD89">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" SummaryCodepage="936"/>
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="本机已安装更新版本的课序。"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Icon Id="CourseDesk.ico" SourceFile="$(var.Project)\CourseDesk.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="CourseDesk.ico"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="PREVIOUS_STARTUP" Secure="yes">
+      <RegistrySearch Id="FindStartup" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                      Name="CourseDesk" Type="raw" Win64="yes"/>
+    </Property>
+    <UI>
+      <TextStyle Id="Normal" FaceName="Microsoft YaHei UI" Size="9"/>
+      <TextStyle Id="WixUI_Font_Title" FaceName="Microsoft YaHei UI" Size="10" Bold="yes"/>
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Microsoft YaHei UI" Size="14"/>
+      <Property Id="DefaultUIFont" Value="Normal"/>
+      <Dialog Id="Ready" Width="320" Height="128" Title="安装课序">
+        <Control Id="Title" Type="Text" X="18" Y="15" Width="280" Height="23" Text="{\WixUI_Font_Bigger}课序"/>
+        <Control Id="Summary" Type="Text" X="18" Y="46" Width="285" Height="38" Text="为当前用户安装课程工作台。安装后可从开始菜单打开课序。"/>
+        <Control Id="Install" Type="PushButton" X="164" Y="96" Width="65" Height="19" Default="yes" Text="安装">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="237" Y="96" Width="65" Height="19" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+      </Dialog>
+      <Dialog Id="MaintenanceReady" Width="320" Height="128" Title="维护课序">
+        <Control Id="Summary" Type="Text" X="18" Y="20" Width="284" Height="54" Text="课序已安装。修复会使用此安装包重新安装程序文件，可能覆盖之后直接替换的小更新。"/>
+        <Control Id="Repair" Type="PushButton" X="164" Y="96" Width="65" Height="19" Text="修复">
+          <Publish Property="REINSTALL" Value="ALL" Order="1">1</Publish>
+          <Publish Property="REINSTALLMODE" Value="amus" Order="2">1</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="3">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="237" Y="96" Width="65" Height="19" Default="yes" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+      </Dialog>
+      <Dialog Id="RemoveReady" Width="320" Height="128" Title="卸载课序">
+        <Control Id="Summary" Type="Text" X="18" Y="20" Width="284" Height="54" Text="确定卸载课序及其开始菜单快捷方式？本机课程缓存和登录资料会保留。"/>
+        <Control Id="Remove" Type="PushButton" X="164" Y="96" Width="65" Height="19" Text="卸载">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="237" Y="96" Width="65" Height="19" Default="yes" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit">1</Publish>
+        </Control>
+      </Dialog>
+      <DialogRef Id="ProgressDlg"/>
+      <DialogRef Id="ErrorDlg"/>
+      <DialogRef Id="FilesInUse"/>
+      <DialogRef Id="MsiRMFilesInUse"/>
+      <DialogRef Id="FatalError"/>
+      <DialogRef Id="UserExit"/>
+      <DialogRef Id="ExitDialog"/>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return">1</Publish>
+      <InstallUISequence>
+        <Show Dialog="Ready" Before="MaintenanceReady">NOT Installed</Show>
+        <Show Dialog="MaintenanceReady" Before="RemoveReady">Installed AND NOT (REMOVE~="ALL")</Show>
+        <Show Dialog="RemoveReady" Before="ProgressDlg">Installed AND REMOVE~="ALL"</Show>
+        <Show Dialog="ProgressDlg" Before="ExecuteAction"/>
+        <Show Dialog="ExitDialog" OnExit="success"/>
+        <Show Dialog="UserExit" OnExit="cancel"/>
+        <Show Dialog="FatalError" OnExit="error"/>
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="CourseDesk">
+            <Component Id="Program" Guid="E11E41D1-2840-4542-B22C-0A45D506569D">
+              <RegistryValue Root="HKCU" Key="Software\CourseDesk\Installer" Name="Version" Type="string" Value="[ProductVersion]" KeyPath="yes"/>
+              <File Id="CourseDeskExe" Source="$(var.Stage)\CourseDesk.exe"/>
+              <File Source="$(var.Stage)\Microsoft.Web.WebView2.Core.dll"/>
+              <File Source="$(var.Stage)\Microsoft.Web.WebView2.WinForms.dll"/>
+              <File Source="$(var.Stage)\WebView2Loader.dll"/>
+              <File Source="$(var.Stage)\WebView2-LICENSE.txt"/>
+              <File Source="$(var.Stage)\WebView2-NOTICE.txt"/>
+              <Shortcut Id="StartMenuEntry" Directory="ProgramMenuFolder" Name="课序" Target="[#CourseDeskExe]"
+                        WorkingDirectory="INSTALLDIR" Icon="CourseDesk.ico" Description="打开泛雅课程工作台">
+                <ShortcutProperty Key="System.AppUserModel.ID" Value="CourseDesk.AssignmentReminders"/>
+                <ShortcutProperty Key="System.AppUserModel.ToastActivatorCLSID" Value="{44A56640-58EE-41DC-A3E9-BFB914440AFF}"/>
+              </Shortcut>
+              <RemoveFolder Id="RemoveAppDir" On="uninstall"/>
+              <RemoveFolder Id="RemoveEmptyPrograms" Directory="UserPrograms" On="uninstall"/>
+            </Component>
+            <Component Id="NotificationProtocol" Guid="8CE0EF12-03D7-42C0-A3A3-E1C7B1D66634">
+              <RegistryValue Root="HKCU" Key="Software\Classes\coursedesk-reminder" Type="string" Value="URL:课序作业提醒"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\coursedesk-reminder" Name="URL Protocol" Type="string" Value=""/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\coursedesk-reminder\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]CourseDesk.exe&quot; --open-reminders" KeyPath="yes"/>
+            </Component>
+            <Component Id="NotificationIdentity" Guid="F7C86993-8B3E-478A-A79A-F36B0F917D92">
+              <RegistryValue Root="HKCU" Key="Software\Classes\AppUserModelId\CourseDesk.AssignmentReminders" Name="DisplayName" Type="string" Value="课序" KeyPath="yes"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\AppUserModelId\CourseDesk.AssignmentReminders" Name="CustomActivator" Type="string" Value="{44A56640-58EE-41DC-A3E9-BFB914440AFF}"/>
+            </Component>
+            <Component Id="MigrateStartup" Guid="467C2E2D-F807-412E-BEF2-A0433C947D52">
+              <Condition>PREVIOUS_STARTUP</Condition>
+              <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                             Name="CourseDesk" Value="&quot;[INSTALLDIR]CourseDesk.exe&quot; --startup" Type="string" KeyPath="yes"/>
+            </Component>
+            <Directory Id="WebUI" Name="ui">
+              <Component Id="Pages" Guid="C8AEADC8-425B-4477-B6D2-511E1143329E">
+                <RegistryValue Root="HKCU" Key="Software\CourseDesk\Installer" Name="UI" Type="integer" Value="1" KeyPath="yes"/>
+                <File Source="$(var.Stage)\ui\planner.js"/>
+                <File Source="$(var.Stage)\ui\index.html"/>
+                <File Source="$(var.Stage)\ui\style.css"/>
+                <File Source="$(var.Stage)\ui\desk.js"/>
+                <File Source="$(var.Stage)\ui\library.js"/>
+                <File Source="$(var.Stage)\ui\sync.js"/>
+                <File Source="$(var.Stage)\ui\reminders.js"/>
+                <RemoveFolder Id="RemoveWebUI" On="uninstall"/>
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="CourseDesk" Title="课序" Level="1">
+      <ComponentRef Id="Program"/>
+      <ComponentRef Id="Pages"/>
+      <ComponentRef Id="MigrateStartup"/>
+      <ComponentRef Id="NotificationProtocol"/>
+      <ComponentRef Id="NotificationIdentity"/>
+    </Feature>
+    <CustomAction Id="ClearInstalledStartup" FileKey="CourseDeskExe" ExeCommand="--remove-startup"
+                  Execute="immediate" Return="check"/>
+    <InstallExecuteSequence>
+      <Custom Action="ClearInstalledStartup" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE AND PREVIOUS_STARTUP</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

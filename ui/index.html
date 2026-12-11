@@ -1,0 +1,84 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; frame-src 'none'; form-action 'none'; base-uri 'none'"><title>课序</title><link rel="stylesheet" href="style.css"></head>
+<body><aside><nav aria-label="工作台"><button id="tasks">待办</button><button id="calendar">日历</button><button id="files">课程资料</button><button id="favorites">我的收藏</button></nav><div class="sidebottom"><button id="updateInbox">更新提醒</button><button id="manage">管理课程</button><button id="settings">设置</button><small id="identity"></small><button id="login">登录超星</button></div></aside>
+<main><div class="heading"><div><h1 id="title">我的待办</h1><small id="today"></small></div><div class="actions"><button id="addTodo" class="primary">＋ 添加待办</button><button id="chooseStyle" aria-haspopup="dialog">切换主题</button><button id="sync">同步课程</button></div></div>
+<dialog id="styles" aria-labelledby="stylesTitle"><div class="dialoghead"><h2 id="stylesTitle">工作台主题</h2><button id="closeStyles" aria-label="关闭主题选择">×</button></div>
+<div class="appearance" id="appearance" data-mode="system">
+<input id="theme" type="range" min="0" max="2" step="1" value="1" aria-label="明暗模式" aria-valuetext="跟随系统">
+<div class="modeTrack" aria-hidden="true">
+<span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>浅色</span>
+<span><svg viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></svg>跟随系统</span>
+<span><svg viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0 1 10 3a9 9 0 1 0 10.5 11Z"/></svg>深色</span>
+</div></div><div id="styleChoices"></div></dialog>
+<dialog id="updateSheet" aria-labelledby="updateTitle"><div class="dialoghead"><h2 id="updateTitle">更新提醒</h2><button id="closeUpdates" aria-label="关闭更新提醒">×</button></div><div id="updateList"></div></dialog><div id="notice" role="status"></div>
+<div id="taskMenu" role="menu" aria-label="作业操作" hidden><button id="hideTask" role="menuitem">隐藏这条作业</button></div>
+<div id="contentScroll" role="region" aria-labelledby="title" tabindex="0"><section class="workspace"><div class="listbar"><div id="tabs" aria-label="待办分组"></div><div class="tools"><input id="search" type="search" aria-label="搜索"><select id="course" aria-label="按课程筛选"></select><button id="reset" hidden>清除筛选</button></div><div id="libraryTools" hidden>
+<label>排序 <select id="fileSort"><option value="default">默认顺序</option><option value="name">名称</option><option value="type">文件类型</option><option value="course">所属课程</option><option value="path">所在目录</option></select></label>
+<button id="fileOrder" aria-label="改变排序方向">升序 ↑</button>
+<div class="viewSwitch" role="group" aria-label="资料视图"><button id="fileList">列表</button><button id="fileGrid">图标</button></div>
+</div></div><div id="crumb"></div><div id="rows"></div></section><details id="issues" hidden><summary>查看同步问题</summary><ul></ul></details></div></main>
+<dialog id="daySheet" aria-labelledby="daySheetTitle"><div class="dialoghead"><div><small id="daySheetMeta"></small><h2 id="daySheetTitle"></h2></div><button type="button" id="daySheetClose" aria-label="关闭当日日程">×</button></div><div id="daySheetItems"></div><div class="dialogfoot"><button type="button" class="primary" id="daySheetAdd">＋ 添加当天待办</button></div></dialog>
+<dialog id="todoEditor" aria-labelledby="todoHeading"><form id="todoForm">
+<div class="dialoghead"><h2 id="todoHeading">添加待办</h2><button type="button" id="todoClose" aria-label="关闭待办">×</button></div>
+<label>标题<input id="todoName" required maxlength="180" autocomplete="off" placeholder="要完成什么？"></label>
+<label>截止时间（北京时间）<input id="todoDue" type="datetime-local"></label>
+<label>提醒<select id="todoAlert"><option value="auto">使用待办提醒设置</option><option value="0">截止时</option><option value="15">提前 15 分钟</option><option value="60">提前 1 小时</option><option value="1440">提前 1 天</option><option value="off">不提醒</option></select></label>
+<small id="todoHint"></small><label>备注<textarea id="todoNote" rows="3" maxlength="3000"></textarea></label>
+<div class="dialogfoot"><button type="button" id="removeTodo">删除</button><button type="button" id="finishTodo">标记完成</button><button type="submit" class="primary">保存待办</button></div></form></dialog>
+<dialog id="scope" aria-labelledby="scopeTitle"><h2 id="scopeTitle">选择显示的课程</h2><p>作业、资料和收藏只显示勾选的课程。随时可以在这里恢复。</p><input id="findCourse" type="search" aria-label="搜索课程名称" placeholder="搜索课程名称"><div class="bulk"><button id="selectAll">勾选当前结果</button><button id="selectNone">取消勾选当前结果</button><small id="chosenCount"></small></div><div id="choices"></div><div class="dialogfoot"><button id="cancel">取消</button><button class="primary" id="save">保存选择</button></div></dialog>
+<dialog id="options" aria-labelledby="optionsTitle"><form id="optionForm"><div class="dialoghead"><h2 id="optionsTitle">设置</h2><button type="button" id="closeOptions" aria-label="关闭设置">×</button></div><div class="settingsLayout"><div class="settingsNav" aria-label="设置分类" role="group">
+<button type="button" data-pane="updates" aria-pressed="true">待办与提醒</button>
+<button type="button" data-pane="courses" aria-pressed="false">课程与同步</button>
+<button type="button" data-pane="storage" aria-pressed="false">文件与存储</button>
+<button type="button" data-pane="exit" aria-pressed="false">启动与托盘</button>
+</div><div id="settingsBody"><section id="pane-updates" class="settingsPane"><h3>待办与提醒</h3><label class="setting"><span><strong>临近截止</strong><small>剩余时间小于或等于所设天数的待办归入此组</small></span><span><input required type="number" min="1" max="90" id="soonDays"> 天</span></label>
+<section class="reminderPanel" aria-labelledby="reminderTitle">
+  <div class="reminderHeader">
+    <div class="reminderIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 9h18c0-3-3-3-3-9M10 21h4"/></svg></div>
+    <div class="reminderHeading"><h3 id="reminderTitle">待办截止提醒</h3><small>通过 Windows 系统通知送达</small></div>
+    <label class="switch masterSwitch"><input type="checkbox" id="reminderEnabled" aria-label="开启待办截止提醒"><span aria-hidden="true"></span></label>
+  </div>
+  <div id="reminderControls">
+    <label class="newReminder"><span><strong>新作业 · 临近截止</strong><small id="reminderNewHelp">同步发现的新作业已进入临近截止范围时提醒</small></span><span class="switch"><input type="checkbox" id="reminderNew" aria-label="新增临近截止作业提醒"><span aria-hidden="true"></span></span></label>
+    <div class="reminderSubhead"><strong>截止前提醒</strong><small>每日首次启动时检查</small></div>
+    <div class="reminderGrid" id="reminderGrid"></div>
+  </div>
+  <div class="reminderFooter"><small id="reminderStatus">截止节点仅每天首次启动检查；新增作业仍可在后台提醒。</small><button type="button" id="testReminder">发送测试通知</button></div>
+</section>
+<h3>课程更新订阅</h3>
+<label class="setting"><span>作业批改结果<small>提醒待批阅作业的状态变化和新公布的得分</small></span><input type="checkbox" id="gradeUpdates"></label>
+<label class="setting"><span>课程资料更新<small>提醒已选课程中新上传、改名或移动的文件</small></span><input type="checkbox" id="fileUpdates"></label>
+<label class="setting"><span>同时发送 Windows 通知<small>以上订阅的消息都保存在工作台的「更新提醒」</small></span><input type="checkbox" id="windowsUpdates"></label>
+</section><section id="pane-courses" class="settingsPane" hidden><h3>课程与同步</h3><fieldset class="terms"><legend>学期月份</legend><div><label>上半学期始于 <select id="firstMonth"></select></label><label>下半学期始于 <select id="secondMonth"></select></label></div><small id="termPreview"></small></fieldset><label class="setting"><span><strong>自动同步</strong><small>按系统时间检查，休眠错过的同步在唤醒后补一次。每次启动都会完整同步。</small></span><input type="checkbox" id="autoSync"></label>
+<label class="setting"><span>同步间隔</span><span><input required type="number" min="5" max="1440" id="minutes"> 分钟</span></label>
+<details><summary>同步性能</summary>
+<label class="setting"><span>手动同步并发请求数<small>1–128，默认 32。可并行读取的课程或页面较多时，提高此值才有帮助。</small></span><input required type="number" min="1" max="128" id="manualRequests"></label>
+<label class="setting"><span>后台同步并发请求数</span><input required type="number" min="1" max="128" id="autoRequests"></label>
+<label class="setting"><span>每门课每批页数或目录数<small>并行读取作业分页和同层资料目录</small></span><input required type="number" min="1" max="128" id="batchWidth"></label>
+<label class="setting"><span>课程目录刷新间隔<small>用于后台同步课程目录，填 0 表示每次同步都刷新</small></span><span><input required type="number" min="0" max="168" id="filesHours"> 小时</span></label>
+</details>
+</section><section id="pane-storage" class="settingsPane" hidden><h3>文件与存储</h3>
+<div class="cacheCard"><div><span>课程文件占用</span><strong id="cacheSize">—</strong><small id="cacheCount"></small></div>
+<button type="button" id="fileClear">清理临时文件</button></div>
+<small class="cacheNote" id="cacheMessage" role="status"></small>
+<fieldset id="fileOptions" disabled><legend>缓存策略</legend>
+<div class="cacheLocation"><strong>临时文件位置</strong><output id="cachePath" aria-label="临时文件位置"></output><div><button type="button" id="pickCachePath">选择目录…</button><button type="button" id="defaultCachePath">恢复默认位置</button></div><small>保存后新文件写入此位置。原有文件仍按缓存策略清理。</small></div>
+<label class="setting"><span>保留时间<small>超过此时长的文件在下次清理时移除</small></span><span><input id="fileDays" type="number" required min="1" max="365"> 天</span></label>
+<label class="setting"><span>容量上限<small>清理时优先移除最早的文件，填 0 表示不限</small></span><span><input id="fileLimit" type="number" required min="0" max="65536"> MB</span></label>
+<label class="setting"><span>自动清理</span><select id="filePeriod"><option value="work">启动时</option><option value="hourly">启动时及每小时</option><option value="exit">退出时</option><option value="manual">仅手动清理</option></select></label>
+<label class="setting"><span>重启后复用下载<small>再次查看同一账号的资料时，优先读取未过期的文件</small></span><input type="checkbox" id="fileHistory"></label>
+</fieldset>
+<fieldset><legend>文件拖放</legend><label class="setting"><span>按下鼠标时预先下载<small>关闭后，准备文件会等到打开或开始拖动时才进行</small></span><input type="checkbox" id="filePrefetch"></label></fieldset>
+</section><section id="pane-exit" class="settingsPane" hidden><h3>启动与托盘</h3><div class="setting"><span>显示 / 隐藏工作台<small>全局快捷键，其他应用中也可使用</small></span><span><select id="shortcutMods" aria-label="快捷键修饰键"><option value="">关闭</option><option>Ctrl+Alt</option><option>Ctrl+Shift</option><option>Alt+Shift</option><option>Ctrl+Alt+Shift</option></select> <select id="shortcutKey" aria-label="快捷键按键"></select></span></div>
+<fieldset id="shellOptions" class="terms" disabled><legend>Windows 与托盘</legend>
+<label class="setting"><span>随 Windows 登录启动</span><input type="checkbox" id="startAtLogin"></label>
+<label class="setting startupHiddenSetting"><span>启动时隐藏窗口<small>开机启动后在后台运行；手动打开课序仍显示窗口。</small></span><input type="checkbox" id="startHidden"></label>
+<label class="setting"><span>托盘图标<small id="trayModeHelp">工作台隐藏时显示图标</small></span><select id="trayMode"><option value="auto">仅隐藏时显示</option><option value="always">始终显示</option><option value="never">始终不显示</option></select></label>
+<label class="setting"><span>关闭主窗口时保持后台运行<small id="closeToTrayHelp">右键托盘图标可退出课序</small></span><input type="checkbox" id="closeToTray"></label>
+</fieldset>
+</section></div></div><div class="dialogfoot settingsFooter"><span id="saveError" role="alert"></span><button id="exitApp" class="exitButton" type="button" title="彻底退出课序，停止后台同步和提醒。未保存的设置不会生效。"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M11 5H5v14h6M10 12h10m-4-4 4 4-4 4"/></svg><span>退出应用</span></button><button id="saveOptions" class="primary" type="submit">保存设置</button></div></form></dialog>
+<dialog id="detail" aria-labelledby="detailTitle"><div class="dialoghead"><small id="detailCourse"></small><button id="closeDetail" aria-label="关闭详情">×</button></div><h2 id="detailTitle"></h2><dl id="detailFacts"></dl><div class="dialogfoot"><button id="openTask" class="primary">进入超星作业 ↗</button></div></dialog>
+<script src="library.js"></script><script src="sync.js"></script><script src="reminders.js"></script><script src="planner.js"></script><script src="desk.js"></script></body></html>
+
+
+
+
