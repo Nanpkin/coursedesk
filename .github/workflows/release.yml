@@ -3,18 +3,26 @@ name: Release
 on:
   push:
     tags: ['v*']
+  create:
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ github.event_name == 'create' && github.event.ref || github.ref_name }}
+
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'create' && github.event.ref || format('release/{0}', github.ref_name) }}
   cancel-in-progress: false
 
 jobs:
   package:
+    if: github.event_name == 'push' || (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/v'))
     runs-on: windows-2022
     timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
     defaults:
       run:
         shell: powershell
@@ -24,17 +32,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Validate release tag
+        id: version
         run: |
-          if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+          $tag = $env:RELEASE_TAG -creplace '^release/', ''
+          if ($tag -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
             throw 'Use a stable version tag such as v1.2.0.'
           }
           git merge-base --is-ancestor HEAD "origin/$env:DEFAULT_BRANCH"
           if ($LASTEXITCODE) { throw 'Release tags must point to commits on the default branch.' }
-          $expected = $env:GITHUB_REF_NAME.Substring(1) + '.0'
+          $expected = $tag.Substring(1) + '.0'
           if (!(Select-String -Path CourseDesk.cs -SimpleMatch ('AssemblyVersion("' + $expected + '")')) -or
               !(Select-String -Path CourseDesk.cs -SimpleMatch ('AssemblyFileVersion("' + $expected + '")'))) {
             throw "Update both assembly versions in CourseDesk.cs to $expected before tagging."
           }
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [IO.File]::AppendAllLines($env:GITHUB_OUTPUT, [string[]]@("tag=$tag", "commit=$commit"))
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       - name: Run JavaScript tests
@@ -44,13 +57,15 @@ jobs:
           .\build.ps1
           .\tests\file-drop.ps1
       - name: Build MSI and checksum
+        env:
+          VERSION_TAG: ${{ steps.version.outputs.tag }}
         run: |
           .\installer\build.ps1
-          $file = "CourseDesk-$env:GITHUB_REF_NAME-windows-x64.msi"
+          $file = "CourseDesk-$env:VERSION_TAG-windows-x64.msi"
           Rename-Item -LiteralPath 'dist\CourseDesk.msi' -NewName $file
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist\$file").Hash.ToLowerInvariant()
           Set-Content -Encoding ascii -LiteralPath 'dist\SHA256SUMS.txt' -Value "$hash  $file"
-          $version = [regex]::Escape($env:GITHUB_REF_NAME.Substring(1))
+          $version = [regex]::Escape($env:VERSION_TAG.Substring(1))
           $changelog = [IO.File]::ReadAllText((Resolve-Path 'CHANGELOG.md').Path)
           $notes = [regex]::Match($changelog, "(?ms)^## $version[^\S\r\n]*\r?\n(.*?)(?=^## |\z)")
           if (!$notes.Success -or !$notes.Groups[1].Value.Trim()) { throw 'Add release notes to CHANGELOG.md before tagging.' }
@@ -79,12 +94,25 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ needs.package.outputs.tag }}
+          VERSION_COMMIT: ${{ needs.package.outputs.commit }}
         run: |
           Set-Location release
-          $file = "CourseDesk-$env:GITHUB_REF_NAME-windows-x64.msi"
+          $file = "CourseDesk-$env:VERSION_TAG-windows-x64.msi"
           sha256sum --check SHA256SUMS.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:GITHUB_EVENT_NAME -eq 'create') {
+            $tagRef = "refs/tags/$env:VERSION_TAG"
+            $refs = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/$env:VERSION_TAG" --jq ".[] | select(.ref == `"$tagRef`") | .object.sha"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if (!$refs) {
+              gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" --raw-field "ref=$tagRef" --raw-field "sha=$env:VERSION_COMMIT" --silent
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            } elseif ($refs -ne $env:VERSION_COMMIT) {
+              throw 'This version tag already points to a different Git object.'
+            }
+          }
           $options = @('--repo', $env:GITHUB_REPOSITORY, '--verify-tag', '--draft',
-            '--notes-file', 'release-notes.md', '--title', "课序 $env:GITHUB_REF_NAME")
-          gh release create $env:GITHUB_REF_NAME $file SHA256SUMS.txt @options
+            '--notes-file', 'release-notes.md', '--title', "课序 $env:VERSION_TAG")
+          gh release create $env:VERSION_TAG $file SHA256SUMS.txt @options
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
