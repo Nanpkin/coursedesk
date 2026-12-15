@@ -22,8 +22,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Run JavaScript tests
-        run: node --test tests/file-drag.test.cjs tests/library.test.cjs tests/reminders.test.cjs
+        run: node --test tests/*.test.cjs
       - name: Build desktop app
         run: .\build.ps1
       - name: Test Windows file drag and drop
         run: .\tests\file-drop.ps1
+      - name: Test assignment CLI in an isolated WebView2
+        run: .\tests\assignment-cli.ps1

@@ -25,6 +25,10 @@
 
 登录会话、同步快照和工作台设置保存在当前 Windows 用户的 WebView2 浏览器资料中，默认位于 `%LOCALAPPDATA%\CourseDesk\Browser`。课程文件缓存位置可在设置中查看或更改。反馈问题时，请用示例数据重现，提交前遮住姓名、学号、课程链接和页面里的账号信息。
 
+## 给脚本和 AI 助手用的作业接口
+
+在源码目录构建后，用 `.\scripts\Invoke-Assignment.ps1 -Pending` 查询待处理作业。也可以按课程筛选、导出题图、检查答案文件，或把文字和图片暂存到空白的简答题里。接口没有正式提交命令。用法、JSON 格式和回读校验见[作业接口说明](docs/assignments.md)。
+
 ## 从源码构建
 
 准备 Windows x64、Windows 10 或 11 SDK，以及 Windows PowerShell。运行应用需要 WebView2 Runtime，运行前端测试需要 Node.js 22 或更新版本。首次构建会从 NuGet 下载固定版本的 WebView2 SDK，打包时还会下载 WiX Toolset。
@@ -35,8 +39,9 @@
 ```
 
 ```powershell
-node --test tests/file-drag.test.cjs tests/library.test.cjs tests/reminders.test.cjs
+node --test tests/*.test.cjs
 .\tests\file-drop.ps1
+.\tests\assignment-cli.ps1
 .\installer\build.ps1
 ```
 

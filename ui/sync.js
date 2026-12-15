@@ -210,6 +210,17 @@ function exactTime(value) {
 function countdownOnly(task) {
     return /^(?:约|同步时剩余)/.test(task.label||'');
 }
+function taskCategory(it,now,soonDays){
+    if(done(it.status)) return 'submitted';
+    if(/未开始|未開始/.test(it.status)) return 'upcoming';
+    if(it.due && it.due<=now || /已截止|已结束/.test(it.status)) return 'expired';
+    if(/重做|退回/.test(it.status)) return 'redo';
+    if(!it.due)return 'undated';
+    return it.due<=now+soonDays*864e5?'soon':'dated';
+}
+function pendingCategory(group){
+    return ['redo','soon','dated','undated'].includes(group);
+}
 function reuseDeadline(task,previous) {
     if(!task.yearUnknown || task.due || !previous?.due || previous.estimated || previous.yearUnknown || countdownOnly(previous))return;
     const stamp=displayTime(previous.due);

@@ -436,7 +436,7 @@ class CourseDesk : DeskWindow {
     readonly Dictionary<string,DeskWindow> siteWindows = new Dictionary<string,DeskWindow>();
     string agent;
     [STAThread] static void Main(string[] args) {
-        if(args.Length>0 && (args[0]=="--list-assignments" || args[0]=="--read-assignment")){
+        if(args.Length>0 && AssignmentReader.IsCommand(args[0])){
             Environment.ExitCode=AssignmentReader.Run(args);
             return;
         }
@@ -719,6 +719,12 @@ class CourseDesk : DeskWindow {
         public object exceptionDetails { get; set; }
     }
     async Task UploadClipboardFiles(CoreWebView2 core, string[] files, byte[] image, string extension) {
+        var error = await CallWithFiles(core, json, files, HomeworkImagePaste.Script,
+            image == null ? "" : Convert.ToBase64String(image), extension);
+        if (!String.IsNullOrEmpty(error)) throw new IOException(error);
+    }
+    internal static async Task<string> CallWithFiles(CoreWebView2 core, JavaScriptSerializer json,
+        string[] files, string script, params object[] values) {
         // A detached file input lets Chromium stream local files without buffering them in the app.
         var created = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", json.Serialize(new {
             expression = "Object.assign(document.createElement('input'),{type:'file',multiple:true})"
@@ -731,15 +737,15 @@ class CourseDesk : DeskWindow {
                 await core.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", json.Serialize(new { objectId = handle, files }));
             }
             var reply = await core.CallDevToolsProtocolMethodAsync("Runtime.callFunctionOn", json.Serialize(new {
-                objectId = handle, functionDeclaration = HomeworkImagePaste.Script, awaitPromise = true, returnByValue = true,
-                arguments = new[] { new { value = image == null ? "" : Convert.ToBase64String(image) }, new { value = extension } }
+                objectId = handle, functionDeclaration = script, awaitPromise = true, returnByValue = true,
+                arguments = Array.ConvertAll(values, value => new { value })
             }));
             var parsed = json.Deserialize<BrowserReply>(reply);
             if (parsed.exceptionDetails != null) throw new IOException("超星上传控件未正常完成。");
-            if (!String.IsNullOrEmpty(parsed.result.value)) throw new IOException(parsed.result.value);
-        } finally { ReleasePasteHandle(core, handle); }
+            return parsed.result.value;
+        } finally { ReleasePasteHandle(core, json, handle); }
     }
-    async void ReleasePasteHandle(CoreWebView2 core, string handle) {
+    static async void ReleasePasteHandle(CoreWebView2 core, JavaScriptSerializer json, string handle) {
         try { await core.CallDevToolsProtocolMethodAsync("Runtime.releaseObject", json.Serialize(new { objectId = handle })); }
         catch (InvalidOperationException) { } // Window closed during upload.
         catch (COMException) { } // The page context was discarded.
@@ -814,8 +820,10 @@ class CourseDesk : DeskWindow {
         window.AddCaption(darkTheme);
         window.Show(this);
         await view.EnsureCoreWebView2Async(environment);
-        view.CoreWebView2.Settings.IsWebMessageEnabled = false;
-        view.CoreWebView2.WebResourceResponseReceived += HomeworkSubmissionResponse;
+        view.CoreWebView2.Settings.IsWebMessageEnabled = true;
+        view.CoreWebView2.WebMessageReceived += HomeworkSubmission;
+        view.CoreWebView2.FrameCreated += (s,e) => e.Frame.WebMessageReceived += HomeworkSubmission;
+        await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(HomeworkSubmissionScript);
         await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(HomeworkPasteScript);
         if (window.IsDisposed) return;
         bool homework = false;
@@ -843,27 +851,58 @@ class CourseDesk : DeskWindow {
         };
         view.CoreWebView2.Navigate(address);
     }
-    async void HomeworkSubmissionResponse(object sender, CoreWebView2WebResourceResponseReceivedEventArgs e) {
-        try {
-            Uri url;
-            if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out url) || !Domain(url, "chaoxing.com")
-                || !url.AbsolutePath.EndsWith("/work/addStudentWorkNewWeb", StringComparison.OrdinalIgnoreCase)
-                || e.Request.Method != "POST" || e.Response.StatusCode != 200) return;
-            // The draft branch posts to the same endpoint and adds pyFlag to the URL.
-            if (System.Text.RegularExpressions.Regex.IsMatch(url.Query, @"[?&]pyFlag(?:=|&|$)",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return;
-            using (var stream = await e.Response.GetContentAsync()) {
-                if (stream == null) return;
-                using (var reader = new StreamReader(stream)) {
-                    var reply = json.Deserialize<Dictionary<string,object>>(await reader.ReadToEndAsync());
-                    object status;
-                    if (reply != null && reply.TryGetValue("status", out status)
-                        && (Object.Equals(status, true) || Convert.ToString(status) == "1" || Object.Equals(status, "true")))
-                        PostDeskMessage("{\"homeworkSubmitted\":true}");
-                }
-            }
-        } catch (Exception ex) { StartupLog("submission response unavailable: " + ex.GetType().Name); }
+    // Site windows never use the workbench RPC handler. Accept only this one notification.
+    void HomeworkSubmission(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
+        Uri source;
+        if (!Uri.TryCreate(e.Source, UriKind.Absolute, out source) || !Domain(source, "chaoxing.com")
+            || e.WebMessageAsJson != "\"homeworkSubmitted\"") return;
+        StartupLog("homework submitted, requesting manual sync");
+        PostDeskMessage("{\"homeworkSubmitted\":true}");
     }
+
+    // Read the reply in the page before it navigates away. WebView2 can lose access
+    // to the response stream by the time GetContentAsync completes.
+    const string HomeworkSubmissionScript = @"(() => {
+        const school = url => url.protocol === 'https:' && /(^|\.)chaoxing\.com$/i.test(url.hostname);
+        if (!school(location)) return;
+        const notify = window.chrome.webview.postMessage.bind(window.chrome.webview);
+        function submission(method, value) {
+            try {
+                if (String(method).toUpperCase() !== 'POST') return false;
+                const url = new URL(value, document.baseURI);
+                return school(url) && /\/work\/addStudentWorkNewWeb$/i.test(url.pathname)
+                    && ![...url.searchParams.keys()].some(key => key.toLowerCase() === 'pyflag');
+            } catch { return false; }
+        }
+        function check(reply) {
+            try {
+                const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+                if ([true, 1, '1', 'true'].includes(data?.status)) notify('homeworkSubmitted');
+            } catch { /* Login redirects and error pages may return HTML. */ }
+        }
+        function completed() {
+            if (this.readyState !== 4) return;
+            this.removeEventListener('readystatechange', completed, true);
+            if (this.status === 200) check(this.response);
+        }
+        const open = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(method, url) {
+            const result = open.apply(this, arguments);
+            this.removeEventListener('readystatechange', completed, true);
+            if (submission(method, url)) this.addEventListener('readystatechange', completed, true);
+            return result;
+        };
+        const fetch = window.fetch;
+        window.fetch = function(input, options) {
+            const result = fetch.apply(this, arguments);
+            if (submission(options?.method ?? input?.method, input?.url ?? input)) {
+                result.then(response => {
+                    if (response.status === 200) return response.clone().text().then(check);
+                }).catch(() => {});
+            }
+            return result;
+        };
+    })();";
     static readonly string[] accountSites = { "https://mooc1.chaoxing.com/", "https://mooc1-api.chaoxing.com/", Portal };
     static readonly HashSet<string> loginCookieNames = new HashSet<string>(StringComparer.Ordinal) { "_uid", "UID", "uf", "_d", "vc3", "fid" };
     async Task RememberSession() {
