@@ -6,6 +6,9 @@
 !/CHANGELOG.md
 !/LICENSE*
 !/AssignmentReader.cs
+!/AssignmentPage.js
+!/AssignmentList.js
+!/AssignmentDraft.cs
 !/CourseDesk.cs
 !/CourseDesk.ico
 !/CourseDesk-source.webp

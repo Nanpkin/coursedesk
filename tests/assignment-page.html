@@ -1,0 +1,71 @@
+<!doctype html><meta charset="utf-8">
+<!-- Served entirely from memory in the isolated WebView2 test. -->
+<h2 class="mark_title">Example</h2>
+<div class="infoHead"><span class="work-unsubmitted-label">未提交</span></div>
+<a id="save" onclick="saveWork();">暂时保存</a>
+<form id="submitForm" method="post" action="/mooc-ans/work/addStudentWorkNewWeb?version=1">
+  <input id="courseId" value="1"><input id="classId" value="2">
+  <input id="workId" value="3"><input id="answerId" value="4">
+</form>
+<script>
+history.replaceState(null, '', location.href.replace('/work/task?', '/work/dowork?'));
+const scenario = new URL(location).searchParams.get('scenario');
+if (scenario === 'closed') document.querySelector('#save').remove();
+const restored = JSON.parse(sessionStorage.getItem(scenario) || '{}');
+const UE = window.UE = {instants: {}};
+for (const id of ['11', '17']) {
+    const q = document.createElement('div');
+    q.className = 'questionLi';
+    q.setAttribute('data', id);
+    q.setAttribute('typename', scenario === 'choice' ? '单选题' : '简答题');
+    q.innerHTML = '<h3 class="mark_name">Question ' + id + '<img src="/stem.png"></h3>' +
+        '<input id="answertype' + id + '" value="4"><iframe></iframe>';
+    document.body.append(q);
+    const iframe = q.querySelector('iframe'), body = iframe.contentDocument.body;
+    body.contentEditable = 'true';
+    body.innerHTML = restored[id] || '';
+    if (scenario === 'existing' && id === '17') body.textContent = 'my draft';
+    if (scenario === 'lost' && restored[id] && id === '11') body.textContent = 'changed';
+    if (scenario === 'swapped' && restored[id] && id === '17') body.querySelector('img').src = '/different.png';
+    const editor = UE.instants[id] = {
+        iframe, body, isReady: false, getContent: () => body.innerHTML,
+        setContent: html => { body.innerHTML = html; },
+        focus: () => iframe.contentWindow.focus(),
+        getDialog() {
+            const frame = document.createElement('iframe');
+            document.body.append(frame);
+            frame.contentWindow.editor = editor;
+            const doc = frame.contentDocument;
+            doc.body.innerHTML = '<div id="pickfiles"><input type="file"></div>';
+            let hidden = false;
+            doc.querySelector('input').onchange = event => {
+                const file = event.target.files[0];
+                if (!file || !file.size || file.type !== 'image/png') throw Error('No image');
+                hidden = true;
+                // The actual dialog can close before the image reaches the editor.
+                setTimeout(() => {
+                    const img = iframe.contentDocument.createElement('img');
+                    img.src = '/answer-' + file.name;
+                    body.append(img);
+                }, 950);
+            };
+            return {render(){}, open(){}, isHidden: () => hidden, getDom: part => part ? frame : {id:'dialog'},
+                modalMask: {getDom: () => ({id:'mask'})}};
+        }
+    };
+    setTimeout(() => editor.isReady = true, 200);
+}
+async function saveWork(options) {
+    const endpoint = document.getElementById('submitForm').action;
+    const post = flags => fetch(endpoint + flags, {method:'POST', body:'offline'});
+    if ((await post('&saveStatus=1')).status !== 403) throw Error('Missing draft flag was allowed');
+    if ((await post('&pyFlag=0&saveStatus=1')).status !== 403) throw Error('Submit was allowed');
+    if ((await post('&pyFlag=1&pyFlag=0&saveStatus=1')).status !== 403) throw Error('Conflicting flags were allowed');
+    if (!(await post('&pyFlag=1&saveStatus=1')).ok) throw Error('Save was blocked');
+    if ((await post('&pyFlag=1&saveStatus=1')).status !== 403) throw Error('Duplicate save was allowed');
+    if (scenario === 'failure') return options.failure({msg:'rejected'});
+    const data = Object.fromEntries(Object.entries(UE.instants).map(([id,e]) => [id, e.getContent()]));
+    sessionStorage.setItem(scenario, JSON.stringify(data));
+    options.success({status:true});
+}
+</script>

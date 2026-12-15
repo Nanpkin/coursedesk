@@ -51,11 +51,12 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       - name: Run JavaScript tests
-        run: node --test tests/file-drag.test.cjs tests/library.test.cjs tests/reminders.test.cjs
+        run: node --test tests/*.test.cjs
       - name: Build and test desktop app
         run: |
           .\build.ps1
           .\tests\file-drop.ps1
+          .\tests\assignment-cli.ps1
       - name: Build MSI and checksum
         env:
           VERSION_TAG: ${{ steps.version.outputs.tag }}

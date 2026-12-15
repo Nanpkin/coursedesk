@@ -436,7 +436,7 @@ class CourseDesk : DeskWindow {
     readonly Dictionary<string,DeskWindow> siteWindows = new Dictionary<string,DeskWindow>();
     string agent;
     [STAThread] static void Main(string[] args) {
-        if(args.Length>0 && (args[0]=="--list-assignments" || args[0]=="--read-assignment")){
+        if(args.Length>0 && AssignmentReader.IsCommand(args[0])){
             Environment.ExitCode=AssignmentReader.Run(args);
             return;
         }
@@ -719,6 +719,12 @@ class CourseDesk : DeskWindow {
         public object exceptionDetails { get; set; }
     }
     async Task UploadClipboardFiles(CoreWebView2 core, string[] files, byte[] image, string extension) {
+        var error = await CallWithFiles(core, json, files, HomeworkImagePaste.Script,
+            image == null ? "" : Convert.ToBase64String(image), extension);
+        if (!String.IsNullOrEmpty(error)) throw new IOException(error);
+    }
+    internal static async Task<string> CallWithFiles(CoreWebView2 core, JavaScriptSerializer json,
+        string[] files, string script, params object[] values) {
         // A detached file input lets Chromium stream local files without buffering them in the app.
         var created = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", json.Serialize(new {
             expression = "Object.assign(document.createElement('input'),{type:'file',multiple:true})"
@@ -731,15 +737,15 @@ class CourseDesk : DeskWindow {
                 await core.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", json.Serialize(new { objectId = handle, files }));
             }
             var reply = await core.CallDevToolsProtocolMethodAsync("Runtime.callFunctionOn", json.Serialize(new {
-                objectId = handle, functionDeclaration = HomeworkImagePaste.Script, awaitPromise = true, returnByValue = true,
-                arguments = new[] { new { value = image == null ? "" : Convert.ToBase64String(image) }, new { value = extension } }
+                objectId = handle, functionDeclaration = script, awaitPromise = true, returnByValue = true,
+                arguments = Array.ConvertAll(values, value => new { value })
             }));
             var parsed = json.Deserialize<BrowserReply>(reply);
             if (parsed.exceptionDetails != null) throw new IOException("超星上传控件未正常完成。");
-            if (!String.IsNullOrEmpty(parsed.result.value)) throw new IOException(parsed.result.value);
-        } finally { ReleasePasteHandle(core, handle); }
+            return parsed.result.value;
+        } finally { ReleasePasteHandle(core, json, handle); }
     }
-    async void ReleasePasteHandle(CoreWebView2 core, string handle) {
+    static async void ReleasePasteHandle(CoreWebView2 core, JavaScriptSerializer json, string handle) {
         try { await core.CallDevToolsProtocolMethodAsync("Runtime.releaseObject", json.Serialize(new { objectId = handle })); }
         catch (InvalidOperationException) { } // Window closed during upload.
         catch (COMException) { } // The page context was discarded.

@@ -379,14 +379,6 @@ document.addEventListener('pointerdown',e=>{if(contextRow&&!$('taskMenu').contai
 document.addEventListener('keydown',e=>{if(contextRow&&e.key==='Escape'){contextRow.focus();closeTaskMenu();}});
 $('contentScroll').addEventListener('scroll',closeTaskMenu);
 window.addEventListener('blur',closeTaskMenu);
-function category(it,now){
-    if(done(it.status)) return 'submitted';
-    if(/未开始|未開始/.test(it.status)) return 'upcoming';
-    if(it.due && it.due<=now || /已截止|已结束/.test(it.status)) return 'expired';
-    if(/重做|退回/.test(it.status)) return 'redo';
-    if(!it.due)return 'undated';
-    return it.due<=now+settings.soonDays*864e5?'soon':'dated';
-}
 const groupNames={redo:'需要重做',soon:'临近截止',dated:'稍后截止',undated:'截止时间未知',upcoming:'未开始',expired:'已截止',submitted:'已完成'};
 const taskTabs={pending:'待处理',upcoming:'未开始',expired:'已截止',submitted:'已完成',all:'全部'};
 let taskDeadlineRefreshAt=0;
@@ -471,7 +463,7 @@ async function showDetail(it){
 }
 $('closeDetail').onclick=()=>$('detail').close();
 $('detail').onclose=()=>{detailVersion++;};
-function belongs(group,key){return key==='all'||key===group||(key==='pending'&&['redo','soon','dated','undated'].includes(group));}
+function belongs(group,key){return key==='all'||key===group||(key==='pending'&&pendingCategory(group));}
 function taskList(items){
     const now=Date.now();
     taskDeadlineRefreshAt=0;
@@ -479,7 +471,7 @@ function taskList(items){
     const groups=Object.keys(groupNames);
     const entries=items.map(original=>{
         const it=semesterDeadline(original,prefs.termAnchors?.[original.c.key],settings.firstMonth,settings.secondMonth);
-        return {...it,original,group:category(it,now)};
+        return {...it,original,group:taskCategory(it,now,settings.soonDays)};
     });
     for(const it of entries){
         const boundary=it.group==='dated'?it.due-settings.soonDays*864e5:['soon','redo'].includes(it.group)?it.due:0;
