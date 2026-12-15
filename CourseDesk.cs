@@ -814,8 +814,10 @@ class CourseDesk : DeskWindow {
         window.AddCaption(darkTheme);
         window.Show(this);
         await view.EnsureCoreWebView2Async(environment);
-        view.CoreWebView2.Settings.IsWebMessageEnabled = false;
-        view.CoreWebView2.WebResourceResponseReceived += HomeworkSubmissionResponse;
+        view.CoreWebView2.Settings.IsWebMessageEnabled = true;
+        view.CoreWebView2.WebMessageReceived += HomeworkSubmission;
+        view.CoreWebView2.FrameCreated += (s,e) => e.Frame.WebMessageReceived += HomeworkSubmission;
+        await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(HomeworkSubmissionScript);
         await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(HomeworkPasteScript);
         if (window.IsDisposed) return;
         bool homework = false;
@@ -843,27 +845,58 @@ class CourseDesk : DeskWindow {
         };
         view.CoreWebView2.Navigate(address);
     }
-    async void HomeworkSubmissionResponse(object sender, CoreWebView2WebResourceResponseReceivedEventArgs e) {
-        try {
-            Uri url;
-            if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out url) || !Domain(url, "chaoxing.com")
-                || !url.AbsolutePath.EndsWith("/work/addStudentWorkNewWeb", StringComparison.OrdinalIgnoreCase)
-                || e.Request.Method != "POST" || e.Response.StatusCode != 200) return;
-            // The draft branch posts to the same endpoint and adds pyFlag to the URL.
-            if (System.Text.RegularExpressions.Regex.IsMatch(url.Query, @"[?&]pyFlag(?:=|&|$)",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return;
-            using (var stream = await e.Response.GetContentAsync()) {
-                if (stream == null) return;
-                using (var reader = new StreamReader(stream)) {
-                    var reply = json.Deserialize<Dictionary<string,object>>(await reader.ReadToEndAsync());
-                    object status;
-                    if (reply != null && reply.TryGetValue("status", out status)
-                        && (Object.Equals(status, true) || Convert.ToString(status) == "1" || Object.Equals(status, "true")))
-                        PostDeskMessage("{\"homeworkSubmitted\":true}");
-                }
-            }
-        } catch (Exception ex) { StartupLog("submission response unavailable: " + ex.GetType().Name); }
+    // Site windows never use the workbench RPC handler. Accept only this one notification.
+    void HomeworkSubmission(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
+        Uri source;
+        if (!Uri.TryCreate(e.Source, UriKind.Absolute, out source) || !Domain(source, "chaoxing.com")
+            || e.WebMessageAsJson != "\"homeworkSubmitted\"") return;
+        StartupLog("homework submitted, requesting manual sync");
+        PostDeskMessage("{\"homeworkSubmitted\":true}");
     }
+
+    // Read the reply in the page before it navigates away. WebView2 can lose access
+    // to the response stream by the time GetContentAsync completes.
+    const string HomeworkSubmissionScript = @"(() => {
+        const school = url => url.protocol === 'https:' && /(^|\.)chaoxing\.com$/i.test(url.hostname);
+        if (!school(location)) return;
+        const notify = window.chrome.webview.postMessage.bind(window.chrome.webview);
+        function submission(method, value) {
+            try {
+                if (String(method).toUpperCase() !== 'POST') return false;
+                const url = new URL(value, document.baseURI);
+                return school(url) && /\/work\/addStudentWorkNewWeb$/i.test(url.pathname)
+                    && ![...url.searchParams.keys()].some(key => key.toLowerCase() === 'pyflag');
+            } catch { return false; }
+        }
+        function check(reply) {
+            try {
+                const data = typeof reply === 'string' ? JSON.parse(reply) : reply;
+                if ([true, 1, '1', 'true'].includes(data?.status)) notify('homeworkSubmitted');
+            } catch { /* Login redirects and error pages may return HTML. */ }
+        }
+        function completed() {
+            if (this.readyState !== 4) return;
+            this.removeEventListener('readystatechange', completed, true);
+            if (this.status === 200) check(this.response);
+        }
+        const open = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(method, url) {
+            const result = open.apply(this, arguments);
+            this.removeEventListener('readystatechange', completed, true);
+            if (submission(method, url)) this.addEventListener('readystatechange', completed, true);
+            return result;
+        };
+        const fetch = window.fetch;
+        window.fetch = function(input, options) {
+            const result = fetch.apply(this, arguments);
+            if (submission(options?.method ?? input?.method, input?.url ?? input)) {
+                result.then(response => {
+                    if (response.status === 200) return response.clone().text().then(check);
+                }).catch(() => {});
+            }
+            return result;
+        };
+    })();";
     static readonly string[] accountSites = { "https://mooc1.chaoxing.com/", "https://mooc1-api.chaoxing.com/", Portal };
     static readonly HashSet<string> loginCookieNames = new HashSet<string>(StringComparer.Ordinal) { "_uid", "UID", "uf", "_d", "vc3", "fid" };
     async Task RememberSession() {
