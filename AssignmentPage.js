@@ -17,14 +17,65 @@ async function assignmentPage(action, plan, paste) {
     const questions = () => Array.from(document.querySelectorAll('.questionLi'));
     const questionId = q => q.getAttribute('data');
     const editor = q => Object.values(window.UE?.instants || {}).find(e => e?.iframe && q.contains(e.iframe));
-    const supported = q => q.getAttribute('typename') === '简答题' && field('answertype' + questionId(q)) === '4';
+    const essay = q => q.getAttribute('typename') === '简答题' && field('answertype' + questionId(q)) === '4';
+    const single = q => q.getAttribute('typename') === '单选题' && field('answertype' + questionId(q)) === '0';
+    const stem = q => q.querySelector('.mark_name, h3');
+    const reviewedSingle = q => location.pathname.endsWith('/work/view') &&
+        stem(q)?.querySelector('.colorShallow')?.textContent.includes('单选题');
+    const compact = str => str.replace(/\s+/g, ' ').trim();
+    const promptText = str => compact(str).replace(/^\d+\.\s*/, '');
     const ready = q => editor(q)?.isReady && editor(q).body;
     const normalized = text => text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').trim();
     const imageInfo = img => ({
         url: img.currentSrc || img.src, width: img.naturalWidth, height: img.naturalHeight,
         loaded: !!(img.complete && img.naturalWidth && img.naturalHeight)
     });
+    function reviewedState(q) {
+        // A result page has no hidden input. Its own displayed letters are
+        // meaningful only within this snapshot, never as future draft keys.
+        const letter = q.querySelector('.mark_answer .stuAnswerContent')?.innerText.trim();
+        const options = Array.from(q.querySelectorAll('.mark_letter > li'), node => {
+            const [,label,text] = compact(node.innerText).match(/^([A-Z])[.、．]\s*(.*)$/) || [];
+            return {label, text, images: Array.from(node.querySelectorAll('img'), imageInfo),
+                selected: !!letter && label === letter};
+        });
+        const selected = options.filter(o => o.selected);
+        return {options, answer: selected.length === 1 ?
+            {empty: false, choice: selected[0].text, label: letter} : null};
+    }
+    // Display letters can change on every visit. Check the hidden input
+    // against the option selected in the same document.
+    function radioState(q) {
+        const id = questionId(q);
+        const input = document.getElementById('answer' + id);
+        const options = Array.from(q.querySelectorAll('[role="radio"]'), node => {
+            const mark = node.querySelector('.num_option'), body = node.querySelector('.answer_p');
+            return {node, key: mark?.getAttribute('data'), label: mark?.innerText.trim(),
+                text: compact(body?.innerText || ''), images: Array.from(body?.querySelectorAll('img') || [], imageInfo),
+                selected: !!mark?.classList.contains('check_answer') || node.getAttribute('aria-checked') === 'true'};
+        });
+        const selected = options.filter(o => o.selected);
+        const valid = q.contains(input) && input.type === 'hidden' && options.length >= 2 &&
+            options.every(o => o.key && o.node.getAttribute('qid') === id && o.node.getAttribute('qtype') === '0') &&
+            new Set(options.map(o => o.key)).size === options.length &&
+            (input.value ? selected.length === 1 && selected[0].key === input.value : !selected.length);
+        const supported = valid && !!stem(q)?.innerText.trim() && options.every(o => o.text && !o.images.length) &&
+            new Set(options.map(o => o.text)).size === options.length;
+        return {options, supported, answer: valid ? {empty: !selected.length, choice: selected[0]?.text ?? null,
+            label: selected[0]?.label ?? null} : null};
+    }
+    function matchChoice(q, entry) {
+        const state = radioState(q);
+        if (!state.supported) fail('unsupported_choice', '选项重复、含图片或选中状态不一致。', entry.id);
+        if (promptText(entry.stem) !== promptText(stem(q).innerText))
+            fail('wrong_questions', '单选题题干已变化，请重新读题。', entry.id);
+        const option = state.options.find(o => o.text === compact(entry.choice));
+        if (!option) fail('choice_not_found', '未找到对应的选项原文，请勿填写显示序号。', entry.id);
+        return option;
+    }
     function answer(q) {
+        if (single(q)) return radioState(q).answer;
+        if (!essay(q)) return null;
         if (!ready(q)) return null;
         const e = editor(q);
         return {
@@ -43,7 +94,9 @@ async function assignmentPage(action, plan, paste) {
     function inspect(rows) {
         const ids = rows.map(questionId);
         const editable = writable();
-        const canDraft = editable && rows.every(q => supported(q) && answer(q)?.empty) &&
+        const states = rows.map(q => reviewedSingle(q) ? reviewedState(q) : single(q) ? radioState(q) :
+            {supported: essay(q), answer: answer(q)});
+        const canDraft = editable && states.every(s => s.supported && s.answer?.empty) &&
             new Set(ids).size === rows.length && [field('workId'), field('answerId'), ...ids].every(id => /^\d+$/.test(id)) &&
             new URL(plan.url).pathname === '/mooc-ans/mooc2/work/task';
         return {
@@ -51,17 +104,19 @@ async function assignmentPage(action, plan, paste) {
             status: document.querySelector('.work-unsubmitted-label')?.innerText.trim() || null,
             workId: field('workId'), editable, canDraft,
             questions: rows.map((q, index) => {
-                const stem = q.querySelector('.mark_name, h3');
+                const heading = stem(q), state = states[index];
                 return {
-                    number: index + 1, id: questionId(q), type: q.getAttribute('typename'),
-                    text: stem?.innerText.trim() || '',
-                    images: Array.from(stem?.querySelectorAll('img') || [], imageInfo),
-                    answer: answer(q)
+                    number: index + 1, id: questionId(q), type: reviewedSingle(q) ? '单选题' : q.getAttribute('typename'),
+                    text: heading?.innerText.trim() || '',
+                    images: Array.from(heading?.querySelectorAll('img') || [], imageInfo),
+                    options: state.options?.map(({label,text,images,selected}) => ({label,text,images,selected})),
+                    answer: state.answer
                 };
             }),
             draftTemplate: canDraft ? {
                 url: plan.url, title: title(), workId: field('workId'), answerId: field('answerId'),
-                answers: rows.map(q => ({id: questionId(q)}))
+                answers: rows.map(q => single(q) ? {id: questionId(q), stem: stem(q).innerText.trim(), choice: ''}
+                    : {id: questionId(q)})
             } : null
         };
     }
@@ -77,7 +132,10 @@ async function assignmentPage(action, plan, paste) {
             new Set(plan.answers.map(a => a.id)).size !== rows.length || plan.answers.some(a => !ids.has(a.id)))
             fail('wrong_questions', '题目 ID 或题数不匹配，请重新读题。');
         for (const q of rows) {
-            if (!supported(q) || !ready(q)) fail('unsupported_question', '仅支持已就绪的简答题编辑器。', questionId(q));
+            const entry = plan.answers.find(a => a.id === questionId(q));
+            if (single(q) && entry.choice) matchChoice(q, entry);
+            else if (!essay(q) || !ready(q) || entry.choice)
+                fail('unsupported_question', '仅支持单选题和简答题，请核对答案字段。', questionId(q));
         }
     }
     function requireEmpty(q) {
@@ -85,6 +143,10 @@ async function assignmentPage(action, plan, paste) {
     }
     async function compare(q, entry) {
         const id = entry.id;
+        if (single(q)) {
+            if (!matchChoice(q, entry).selected) fail('choice_mismatch', '单选答案不一致。', id);
+            return entry;
+        }
         await until(() => {
             const imgs = editor(q).body.querySelectorAll('img');
             return imgs.length === entry.images.length && Array.from(imgs).every(i => i.complete && i.naturalWidth);
@@ -102,6 +164,11 @@ async function assignmentPage(action, plan, paste) {
     }
     async function fill(q, entry) {
         requireEmpty(q);
+        if (single(q)) {
+            matchChoice(q, entry).node.click();
+            await compare(q, entry);
+            return;
+        }
         const e = editor(q);
         if (entry.text) {
             const block = document.createElement('p');
@@ -128,7 +195,7 @@ async function assignmentPage(action, plan, paste) {
         await until(() => title() && questions().length, 5000, 'unsupported_page',
             '未识别作答页，请检查登录状态或改用 --read-assignment。');
         const rows = questions();
-        if (writable()) await until(() => rows.every(q => !supported(q) || ready(q)),
+        if (writable()) await until(() => rows.every(q => !essay(q) || ready(q)),
             12000, 'editor_timeout', '等待答题框初始化超时。');
         if (action === 'inspect') return inspect(rows);
         validate(rows);
@@ -136,13 +203,19 @@ async function assignmentPage(action, plan, paste) {
         if (action === 'verify') {
             for (const [q, entry] of entries) await compare(q, entry);
             return {ok: true, saved: true, verified: true, title: title(), workId: plan.workId,
-                answers: plan.answers.map(a => ({id: a.id, imageCount: a.images.length, hasText: !!a.text}))};
+                answers: plan.answers.map(a => ({id: a.id, choice: a.choice, imageCount: a.images?.length ?? 0, hasText: !!a.text}))};
         }
         for (const q of rows) requireEmpty(q);
-        if (action === 'check') return {ok: true, saved: false, title: title(), questionCount: rows.length};
+        if (action === 'check') return {
+            ok: true, saved: false, title: title(), questionCount: rows.length,
+            choices: entries.filter(([q]) => single(q)).map(([q, entry]) => {
+                const option = matchChoice(q, entry);
+                return {id: entry.id, label: option.label, choice: option.text};
+            })
+        };
         if (action !== 'save') fail('invalid_input', '未知操作。');
         for (const [, entry] of entries) {
-            for (const image of entry.images) {
+            for (const image of entry.images || []) {
                 if (files[image.index]?.size !== image.size) fail('invalid_image', '图片已变化。', entry.id);
             }
         }

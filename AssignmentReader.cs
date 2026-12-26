@@ -285,7 +285,11 @@ static class AssignmentReader {
         foreach (Dictionary<string, object> question in (object[])page["questions"]) {
             number++;
             int index = 0;
-            foreach (Dictionary<string, object> image in (object[])question["images"]) {
+            var images = ((object[])question["images"]).AsEnumerable();
+            if (question.ContainsKey("options"))
+                images = images.Concat(((object[])question["options"]).Cast<Dictionary<string, object>>()
+                    .SelectMany(option => (object[])option["images"]));
+            foreach (Dictionary<string, object> image in images) {
                 index++;
                 var url = image["url"] as string;
                 try {

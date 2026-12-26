@@ -53,9 +53,16 @@ function Test-Assignment([string]$scenario, [string]$mode, [string]$expected) {
     if ($scenario -eq 'text') { $draft.answers[0] = @{id='17'; text='Plain text only'} }
     if ($scenario -eq 'missing') { $draft.answers[0].images = @('missing.jpg') }
     if ($scenario -eq 'questions') { $draft.answers[0].id = '18' }
+    if ($scenario -like 'radio*') {
+        $draft.answers[0] = @{id='17'; stem='Question 17'; choice='blue'}
+        if ($scenario -eq 'radioAll') { $draft.answers[1] = @{id='11'; stem='Question 11'; choice='green'} }
+        if ($scenario -eq 'radioWrong') { $draft.answers[0].stem = 'Changed' }
+        if ($scenario -eq 'radioLabel') { $draft.answers[0].choice = 'A' }
+        if ($scenario -eq 'radioConflict') { $draft.answers[0].text = 'blue' }
+    }
     $draft | ConvertTo-Json -Depth 6 | Set-Content "$tmp\draft.json" -Encoding UTF8
     $command = [string[]]@("--$mode-assignment-draft","$tmp\draft.json","$tmp\out.json")
-    if ($mode -eq 'inspect') { $command = [string[]]@('--inspect-assignment','--images',$url,"$tmp\out.json") }
+    if ($mode -eq 'inspect') { $command = [string[]]@('--inspect-assignment','--images',$url,"$tmp\$scenario.json") }
     try {
         $request = $parse.Invoke($null, @($command, $json.PSObject.BaseObject))
     } catch {
@@ -104,15 +111,23 @@ function Test-Assignment([string]$scenario, [string]$mode, [string]$expected) {
         if ($expected -ne 'ok') { throw "Should have failed: $scenario" }
         $result = $task.Result
         if (!$result.ok) { throw 'Missing success result.' }
+        if ($scenario -eq 'radioCheck' -and ($result.choices[0].label -ne 'A' -or
+            $result.choices[0].choice -ne 'blue')) { throw 'Incorrect preflight mapping.' }
         if ($mode -eq 'save') {
             # The page intentionally attempts invalid requests. Only one must receive HTTP 200.
             if (!$result.verified -or !$result.saved -or $counts.page -ne 2 -or $counts.save -ne 3) { throw 'Save not verified.' }
             if ($scenario -eq 'mixed' -and $result.answers[0].imageCount -ne 2) { throw 'Missing image.' }
         } elseif ($counts.save) { throw 'Read operation attempted a save.' }
-        if ($mode -eq 'inspect' -and (!$result.canDraft -or !$result.imagesComplete -or
+        if ($scenario -eq 'review') {
+            if ($result.canDraft -or $result.questions[0].answer.choice -ne 'green') { throw 'Wrong review answer.' }
+        } elseif ($scenario -eq 'radioImage' -and $mode -eq 'inspect') {
+            if ($result.canDraft -or !(Test-Path $result.questions[1].options[0].images[0].file)) { throw 'Option image missing.' }
+        } elseif ($mode -eq 'inspect' -and (!$result.canDraft -or !$result.imagesComplete -or
             $result.draftTemplate.answers[1].id -ne '17' -or !(Test-Path $result.questions[0].images[0].file))) {
             throw 'Failed to read question images or draft template.'
         }
+        if ($scenario -eq 'radioRead' -and ($result.questions[1].options[0].text -ne 'blue' -or
+            $result.draftTemplate.answers[1].stem -ne 'Question 17')) { throw 'Missing radio options.' }
         Write-Output "PASS $scenario $mode"
     } finally {
         $view.Dispose()
@@ -131,6 +146,19 @@ try {
     Test-Assignment existing save draft_exists
     Test-Assignment closed save not_editable
     Test-Assignment choice save unsupported_question
+    Test-Assignment review inspect ok
+    Test-Assignment radioRead inspect ok
+    Test-Assignment radioImage inspect ok
+    Test-Assignment radioCheck check ok
+    Test-Assignment radioAll save ok
+    Test-Assignment radioMixed save ok
+    Test-Assignment radioConflict check invalid_input
+    Test-Assignment radioImage save unsupported_choice
+    Test-Assignment radioDuplicate save unsupported_choice
+    Test-Assignment radioExisting save draft_exists
+    Test-Assignment radioWrong save wrong_questions
+    Test-Assignment radioLabel save choice_not_found
+    Test-Assignment radioLost save save_unknown
     Test-Assignment delayed save ok
     Test-Assignment mixed save ok
     Test-Assignment text save ok

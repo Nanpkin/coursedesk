@@ -23,7 +23,19 @@ $page.questions.images | Select-Object file,width,height,error
 
 ## 只检查或暂存
 
-目前只支持整份作业都是空白简答题的标准作答页。确认 `canDraft` 为真后，以 `draftTemplate` 为准生成草稿，保留所有标识字段。下面示例适用于两道题，先给出文字答案，再给另一题附上两张图。
+支持标准作答页的单选题、简答题以及两者混排的作业。整份作业需要为空白。确认 `canDraft` 为真后，以 `draftTemplate` 为准生成草稿，保留所有标识字段。
+
+单选题的 `options` 包含当前显示字母 `label`、原文 `text`、图片 `images` 和选中状态 `selected`。本人选中的原文在 `answer.choice`。批阅页也会尝试读取本人的答案，无法确认时返回 `answer: null`。导出题图时选项图片也会保存。
+
+单选题模板保留 `id` 和题干 `stem`，只需把目标选项原文填入 `choice`。例如下面这行表示选中 TCP，页面上的选项字母可以变化。
+
+```json
+{"id":"17","stem":"2. (单选题) 哪种协议面向连接？","choice":"TCP"}
+```
+
+预检和回读均忽略题干开头的题号差异，合并连续空白，其余文字区分大小写。请直接复制 `options[].text`。同一题的选项文字重复、为空或含图片时仅支持读取。单选题不能附带 `text` 或 `images` 答案字段。
+
+下面示例适用于两道简答题，先给出文字答案，再给另一题附上两张图。
 
 ```powershell
 if (!$page.canDraft -or $page.questions.Count -ne 2) { throw '此示例需要两道空白简答题。' }
@@ -34,9 +46,9 @@ $draft | ConvertTo-Json -Depth 8 | Out-File .\draft.json -Encoding utf8 -NoClobb
 & $cli -Draft .\draft.json
 ```
 
-每个 `id` 必须出现一次，禁止用题目序号代替。每条答案至少有 `text` 或 `images`，两者并用时先插入纯文本，再按数组顺序插图。图片须与 JSON 同目录，只填写文件名。支持 PNG、JPEG、GIF，单图上限 20 MB，JSON 上限 1 MB。
+每个 `id` 必须出现一次，禁止用题目序号代替。每条简答题答案至少有 `text` 或 `images`，两者并用时先插入纯文本，再按数组顺序插图。图片须与 JSON 同目录，只填写文件名。支持 PNG、JPEG、GIF，单图上限 20 MB，JSON 上限 1 MB。
 
-默认只检查输入文件、页面身份、题目和已有答案，**不会上传或保存**。获得暂存授权后才运行下一条命令。暂存期间避免在其他窗口编辑同一作业。
+默认只检查输入文件、页面身份、题目和已有答案，**不会上传或保存**。预检结果的 `choices` 列出每道单选的题目 ID、当前字母和匹配的原文，便于暂存前核对。获得暂存授权后才运行下一条命令。暂存期间避免在其他窗口编辑同一作业。
 
 ```powershell
 $result = & $cli -Draft .\draft.json -Save
@@ -64,5 +76,6 @@ CourseDesk.exe --read-assignment URL output.json
 | `invalid_input` | 检查草稿字段、文件名、格式和大小。 |
 | `wrong_assignment`、`wrong_questions` | 重新读取目标页，核对作业及题目 ID。 |
 | `draft_exists` | 保留现有答案，重新读题查看内容。 |
+| `unsupported_choice`、`choice_not_found`、`choice_mismatch` | 核对题干和选项原文。选项存在歧义或页面状态异常时请打开原页检查。 |
 | `not_editable`、`unsupported_page`、`unsupported_question` | 检查作答状态和题型，必要时查看原页。 |
 | `save_failed`、`save_unknown`、`timeout` | 先重新读题确认服务器上的内容，不要盲目重试。 |

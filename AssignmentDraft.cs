@@ -49,10 +49,16 @@ internal sealed class AssignmentDraft {
             throw new ArgumentException("answers 必须是非空数组。");
         var ids = new HashSet<string>();
         foreach (var item in (object[])rows) {
-            var row = Fields(item, "id", "text", "images");
+            var row = Fields(item, "id", "text", "images", "stem", "choice");
             var id = Required(row, "id", true);
             try {
                 if (!ids.Add(id)) throw new ArgumentException("题目 ID 重复。");
+                if (row.ContainsKey("choice") || row.ContainsKey("stem")) {
+                    if (row.ContainsKey("text") || row.ContainsKey("images"))
+                        throw new ArgumentException("单选题不能同时填写简答内容。");
+                    draft.answers.Add(new { id, stem = Required(row, "stem"), choice = Required(row, "choice") });
+                    continue;
+                }
                 var text = row.ContainsKey("text") ? Required(row, "text").Replace("\r\n", "\n").Replace('\r', '\n') : null;
                 var images = new List<object>();
                 if (row.ContainsKey("images")) {
