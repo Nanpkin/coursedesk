@@ -33,6 +33,8 @@ $contracts = @('Windows.Foundation.UniversalApiContract','Windows.Foundation.Fou
     if (!$contract) { throw "Missing Windows SDK contract: $_" }
     "/r:$($contract.FullName)"
 }
-& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /win32icon:CourseDesk.ico /platform:x64 "/out:$OutputDirectory/CourseDesk.exe" /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.Runtime.dll /r:System.Runtime.WindowsRuntime.dll /r:System.Runtime.InteropServices.WindowsRuntime.dll @contracts "/r:$OutputDirectory/Microsoft.Web.WebView2.Core.dll" "/r:$OutputDirectory/Microsoft.Web.WebView2.WinForms.dll" /resource:HomeworkImagePaste.js,HomeworkImagePaste.js CourseDesk.cs Notifications.cs FileCache.cs HomeworkImagePaste.cs AssignmentReader.cs
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:winexe /win32icon:CourseDesk.ico /platform:x64 "/out:$OutputDirectory/CourseDesk.exe" /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.Runtime.dll /r:System.Runtime.WindowsRuntime.dll /r:System.Runtime.InteropServices.WindowsRuntime.dll @contracts "/r:$OutputDirectory/Microsoft.Web.WebView2.Core.dll" "/r:$OutputDirectory/Microsoft.Web.WebView2.WinForms.dll" /resource:HomeworkImagePaste.js,HomeworkImagePaste.js `
+    /resource:ui/sync.js,sync.js /resource:AssignmentList.js,AssignmentList.js /resource:AssignmentPage.js,AssignmentPage.js `
+    CourseDesk.cs Notifications.cs FileCache.cs HomeworkImagePaste.cs AssignmentReader.cs AssignmentDraft.cs
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($UpdateInstalled) { & (Join-Path $PSScriptRoot 'installer/update-local.ps1') }
